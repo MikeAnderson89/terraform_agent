@@ -1,0 +1,20 @@
+{
+  "repo_id": "FIXTURE-GCP",
+  "cloud": "gcp",
+  "required": [
+    {"capability": "container_runtime", "type": "google_cloud_run_v2_service", "min": 2, "signal": "fixture: a web server and an API server"},
+    {"capability": "background_job", "type": "google_cloud_run_v2_job", "min": 1, "signal": "fixture: a worker entry point"},
+    {"capability": "relational_database", "type": "google_sql_database", "min": 1, "signal": "fixture: a Postgres driver is imported"},
+    {"capability": "secret_store", "type": "google_secret_manager_secret", "min": 1, "signal": "fixture: DB_PASSWORD is read from the environment"},
+    {"capability": "object_storage", "type": "google_storage_bucket", "min": 1, "signal": "fixture: a bucket client is imported"},
+    {"capability": "workload_identity", "type": "google_service_account", "min": 1, "signal": "always: every workload runs as its own identity"}
+  ],
+  "any_of": [
+    {"capability": "relational_database", "types": ["google_sql_database_instance", "google_alloydb_cluster"], "min": 1, "signal": "fixture: a Postgres driver is imported"}
+  ],
+  "forbidden": [
+    {"type": "google_pubsub_topic", "reason": "fixture: no queue client is imported"}
+  ],
+  "baseline_implied": ["google_compute_network", "google_compute_global_address", "google_service_networking_connection"],
+  "excluded": []
+}

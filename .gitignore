@@ -1,5 +1,8 @@
 # Repo Specific
 .certs/
+corpus/real/
+traces/
+out/
 
 # Basic
 .idea/

@@ -1,0 +1,23 @@
+{
+  "repo_id": "FIXTURE-AZURE",
+  "cloud": "azure",
+  "required": [
+    {"capability": "container_runtime", "type": "azurerm_container_app", "min": 2, "signal": "fixture: a web server and an API server"},
+    {"capability": "container_runtime", "type": "azurerm_container_app_environment", "min": 1, "signal": "fixture: Container Apps need an environment"},
+    {"capability": "background_job", "type": "azurerm_container_app_job", "min": 1, "signal": "fixture: a worker entry point"},
+    {"capability": "secret_store", "type": "azurerm_key_vault", "min": 1, "signal": "fixture: DB_PASSWORD is read from the environment"},
+    {"capability": "secret_store", "type": "azurerm_key_vault_secret", "min": 1, "signal": "fixture: DB_PASSWORD is read from the environment"},
+    {"capability": "object_storage", "type": "azurerm_storage_account", "min": 1, "signal": "fixture: a blob client is imported"},
+    {"capability": "object_storage", "type": "azurerm_storage_container", "min": 1, "signal": "fixture: a blob client is imported"},
+    {"capability": "workload_identity", "type": "azurerm_user_assigned_identity", "min": 1, "signal": "always: every workload runs as its own identity"},
+    {"capability": "telemetry", "type": "azurerm_log_analytics_workspace", "min": 1, "signal": "fixture: a standalone Container App environment needs a workspace"}
+  ],
+  "any_of": [
+    {"capability": "relational_database", "types": ["azurerm_postgresql_flexible_server", "azurerm_mssql_server"], "min": 1, "signal": "fixture: a Postgres driver is imported"}
+  ],
+  "forbidden": [
+    {"type": "azurerm_network_security_group", "reason": "fixture: used only to test the forbidden list"}
+  ],
+  "baseline_implied": [],
+  "excluded": []
+}

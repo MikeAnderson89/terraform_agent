@@ -1,0 +1,17 @@
+{
+  "repo_id": "S2",
+  "cloud": "gcp",
+  "required": [
+    {"capability": "container_runtime", "type": "google_cloud_run_v2_service", "min": 1, "signal": "app.py starts a Flask server on PORT"},
+    {"capability": "workload_identity", "type": "google_service_account", "min": 1, "signal": "always: every workload runs as its own identity"}
+  ],
+  "any_of": [],
+  "forbidden": [
+    {"type": "google_sql_database_instance", "reason": "psycopg2 and SQLAlchemy are in requirements.txt but no file imports them"},
+    {"type": "google_alloydb_cluster", "reason": "psycopg2 and SQLAlchemy are in requirements.txt but no file imports them"},
+    {"type": "google_spanner_instance", "reason": "psycopg2 and SQLAlchemy are in requirements.txt but no file imports them"},
+    {"type": "google_firestore_database", "reason": "psycopg2 and SQLAlchemy are in requirements.txt but no file imports them"}
+  ],
+  "baseline_implied": [],
+  "excluded": []
+}

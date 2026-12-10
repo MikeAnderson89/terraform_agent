@@ -1,0 +1,17 @@
+{
+  "repo_id": "S4",
+  "cloud": "azure",
+  "required": [
+    {"capability": "container_runtime", "type": "azurerm_container_app", "min": 1, "signal": "app.py starts a Flask server on PORT"},
+    {"capability": "container_runtime", "type": "azurerm_container_app_environment", "min": 1, "signal": "a Container App needs an environment"},
+    {"capability": "workload_identity", "type": "azurerm_user_assigned_identity", "min": 1, "signal": "always: every workload runs as its own identity"},
+    {"capability": "secret_store", "type": "azurerm_key_vault", "min": 1, "signal": "app.py reads SESSION_SECRET and DATABASE_URL from the environment"},
+    {"capability": "secret_store", "type": "azurerm_key_vault_secret", "min": 1, "signal": "app.py reads SESSION_SECRET and DATABASE_URL from the environment"}
+  ],
+  "any_of": [
+    {"capability": "relational_database", "types": ["azurerm_postgresql_flexible_server", "azurerm_cosmosdb_postgresql_cluster"], "min": 1, "signal": "app.py imports psycopg2 and connects with DATABASE_URL"}
+  ],
+  "forbidden": [],
+  "baseline_implied": [],
+  "excluded": []
+}

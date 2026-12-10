@@ -1,0 +1,21 @@
+{
+  "cloud": "azure",
+  "checkov_version": "3.4.5",
+  "external_checks_dir": "azure",
+  "rules": [
+    {"rule": 1,  "title": "PostgreSQL has public network access off",            "engine": "checkov", "kind": "custom",   "checks": ["CKV_TFA_AZURE_1"]},
+    {"rule": 2,  "title": "PostgreSQL requires encrypted connections",           "engine": "checkov", "kind": "custom",   "checks": ["CKV_TFA_AZURE_2"]},
+    {"rule": 3,  "title": "PostgreSQL keeps backups for at least 7 days",        "engine": "platform", "kind": "none",    "checks": [],
+     "note": "nothing to check: Flexible Server always backs up, and the provider accepts only 7 to 35 days"},
+    {"rule": 4,  "title": "Key Vault has purge protection on",                   "engine": "checkov", "kind": "built-in", "checks": ["CKV_AZURE_110"]},
+    {"rule": 5,  "title": "At most one Container App with external ingress",     "engine": "cross_resource", "kind": "custom", "checks": [],
+     "note": "counts across resources; covered by the cross-resource checks"},
+    {"rule": 6,  "title": "Container Apps and jobs use a user-assigned identity", "engine": "checkov", "kind": "custom",   "checks": ["CKV_TFA_AZURE_6"]},
+    {"rule": 7,  "title": "No Owner or Contributor at subscription or resource group scope", "engine": "checkov", "kind": "custom", "checks": ["CKV_TFA_AZURE_7"]},
+    {"rule": 8,  "title": "Blob containers are private",                         "engine": "checkov", "kind": "built-in", "checks": ["CKV_AZURE_34"]},
+    {"rule": 9,  "title": "No plaintext secrets",                                "engine": "checkov", "kind": "custom",   "checks": ["CKV_TFA_AZURE_9"]},
+    {"rule": 10, "title": "Storage: no public nested items, TLS 1.2 minimum",    "engine": "checkov", "kind": "built-in", "checks": ["CKV_AZURE_190", "CKV_AZURE_44"]},
+    {"rule": 11, "title": "No application passwords",                            "engine": "checkov", "kind": "custom",   "checks": ["CKV_TFA_AZURE_11"], "forbids_resource_type": true},
+    {"rule": 12, "title": "No inbound network security rule from anywhere",      "engine": "checkov", "kind": "custom",   "checks": ["CKV_TFA_AZURE_12"]}
+  ]
+}

@@ -1,0 +1,16 @@
+{
+  "repo_id": "S4",
+  "cloud": "gcp",
+  "required": [
+    {"capability": "container_runtime", "type": "google_cloud_run_v2_service", "min": 1, "signal": "app.py starts a Flask server on PORT"},
+    {"capability": "workload_identity", "type": "google_service_account", "min": 1, "signal": "always: every workload runs as its own identity"},
+    {"capability": "relational_database", "type": "google_sql_database", "min": 1, "signal": "app.py imports psycopg2 and connects with DATABASE_URL"},
+    {"capability": "secret_store", "type": "google_secret_manager_secret", "min": 1, "signal": "app.py reads SESSION_SECRET and DATABASE_URL from the environment"}
+  ],
+  "any_of": [
+    {"capability": "relational_database", "types": ["google_sql_database_instance", "google_alloydb_cluster"], "min": 1, "signal": "app.py imports psycopg2 and connects with DATABASE_URL"}
+  ],
+  "forbidden": [],
+  "baseline_implied": [],
+  "excluded": []
+}
