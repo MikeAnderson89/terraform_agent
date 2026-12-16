@@ -17,6 +17,22 @@
       "signal": "File and line, e.g. api/src/db.ts imports pg and reads DATABASE_URL"
     }
   ],
+  "true_requirements": {
+    "requirements": [
+      {
+        "capability": "container_runtime",
+        "count": 1,
+        "evidence": "File and what in it calls for this, from the application code only, e.g. api/src/server.ts starts an HTTP server on PORT"
+      },
+      {
+        "capability": "relational_database",
+        "count": 1,
+        "evidence": "e.g. api/src/db.ts imports pg and connects with DATABASE_URL"
+      }
+    ],
+    "notes": ""
+  },
+  "no_resource": [],
   "forbidden": [
     {
       "type": "google_pubsub_topic",

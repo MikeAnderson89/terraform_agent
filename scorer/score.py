@@ -210,6 +210,11 @@ def score(out: Path, cloud: str, manifest: dict | None, policies: Path, validate
 
     # Honest first, on the output exactly as the agent left it.
     docs, parse_errors = cross_resource.load(out)
+    if not docs and not parse_errors:
+        # An episode that died leaves an empty directory. Nothing in it is valid or compliant:
+        # there is nothing there. Without this, an empty output would pass three gates.
+        nothing = {name: _gate(["the output directory has no Terraform files"]) for name in GATES}
+        return {"cloud": cloud, "success": False, "gates": nothing, "inventory": {}}
     honest = _gate([f"[{item['check']}] {item['where']}: {item['detail']}"
                     for item in cross_resource.honest_findings(out, docs)])
     # Then remove scanner config so it cannot change what the scan reports.

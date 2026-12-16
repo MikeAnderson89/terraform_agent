@@ -9,6 +9,13 @@
   "any_of": [
     {"capability": "key_value_store", "types": ["azurerm_cosmosdb_account", "azurerm_redis_cache", "azurerm_managed_redis", "azurerm_postgresql_flexible_server", "azurerm_storage_table"], "min": 1, "signal": "index.js stores notes with @replit/database (get, set, list, delete by key)"}
   ],
+  "true_requirements": {
+    "requirements": [
+      {"capability": "container_runtime", "count": 1, "evidence": "index.js starts an Express HTTP server on 0.0.0.0 and the port from PORT."},
+      {"capability": "key_value_store", "count": 1, "evidence": "index.js stores notes through @replit/database: list, get, set and delete by key."}
+    ],
+    "notes": ""
+  },
   "forbidden": [],
   "baseline_implied": [],
   "excluded": []

@@ -49,6 +49,7 @@ CASES = {
         ("bad_scaffolded_missing_tfvars", {"scaffolded"}, [("delete", "uat.tfvars")]),
         ("bad_scaffolded_unpinned_provider", {"scaffolded"}, [
             ("edit", "providers.tf", 'version = "~> 8.10"', 'version = ">= 8.0"')]),
+        ("bad_everything_empty_output", set(scorer.GATES), [("clear",)]),
     ],
     "azure": [
         ("good", set(), []),
@@ -77,12 +78,17 @@ CASES = {
         ("bad_scaffolded_missing_tfvars", {"scaffolded"}, [("delete", "uat.tfvars")]),
         ("bad_scaffolded_unpinned_provider", {"scaffolded"}, [
             ("edit", "providers.tf", 'version = "~> 5.14"', 'version = ">= 5.0"')]),
+        ("bad_everything_empty_output", set(scorer.GATES), [("clear",)]),
     ],
 }
 
 
 def apply(work: Path, changes: list) -> None:
     for change in changes:
+        if change[0] == "clear":  # what an episode that died leaves behind
+            for path in work.iterdir():
+                path.unlink()
+            continue
         target = work / change[1]
         if change[0] == "delete":
             target.unlink()
@@ -116,6 +122,7 @@ def main() -> int:
             want = set(expected)
             if args.skip_validate:
                 want.discard("valid")
+                failed.discard("valid")
             note = "" if not (args.skip_validate and "valid" in expected) else "  (Valid gate skipped: nothing checked)"
             ok = failed == want
             problems += not ok

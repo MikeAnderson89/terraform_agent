@@ -25,6 +25,7 @@ from crewai.events.types.llm_events import LLMCallType  # noqa: E402
 from crewai.llms.base_llm import BaseLLM, llm_call_context  # noqa: E402
 
 from .run import REPO_ROOT, run_episode  # noqa: E402
+from .schema import true_requirements  # noqa: E402
 
 sys.path.insert(0, str(REPO_ROOT / "sandbox"))
 from runner import ExecResult  # noqa: E402
@@ -35,8 +36,9 @@ CONFIG = {
     "author": {"max_iter": 10, "max_execution_time": 120},
     "token_budget": 1_000_000, "max_state_revisits": 1, "shell_timeout": 5, "shell_max_output": 2000,
 }
-REQUIREMENTS = json.dumps({"requirements": [
-    {"capability": "container_runtime", "count": 1, "evidence": "app.py starts an HTTP server"}], "notes": ""})
+TRUE_REQUIREMENTS = {"requirements": [
+    {"capability": "container_runtime", "count": 1, "evidence": "app.py starts an HTTP server"}], "notes": ""}
+REQUIREMENTS = json.dumps(TRUE_REQUIREMENTS, indent=2)
 
 
 def act(tool: str, **arguments: Any) -> str:
@@ -55,11 +57,13 @@ class ScriptedLLM(BaseLLM):
     script: list[str] = []
     tokens_per_call: int = 100
     calls: int = 0
+    prompts: list[Any] = []  # what the model was sent, one entry per call
 
     def call(self, messages: Any, tools: Any = None, callbacks: Any = None, available_functions: Any = None,
              from_task: Any = None, from_agent: Any = None, response_model: Any = None) -> str:
         response = self.script[self.calls] if self.calls < len(self.script) else final("the script ran out")
         self.calls += 1
+        self.prompts.append(json.loads(json.dumps(messages, default=str)))
         with llm_call_context():
             self._emit_call_started_event(messages, from_task=from_task, from_agent=from_agent)
             self._emit_call_completed_event(response, LLMCallType.LLM_CALL, from_task=from_task, from_agent=from_agent,
@@ -111,8 +115,9 @@ def episode(script: list[str], *, checks: list[str] | None = None, tokens: int =
     counter: dict[str, int] = {}
     tmp = Path(tempfile.mkdtemp(prefix="tfcrew-"))
     (tmp / "repo").mkdir()
-    result = run_episode(tmp / "repo", "gcp", tmp / "run", config,
-                         llm=ScriptedLLM(model="scripted", script=script, tokens_per_call=tokens),
+    llm = ScriptedLLM(model="scripted", script=script, tokens_per_call=tokens, prompts=[])
+    episode.prompts = llm.prompts
+    result = run_episode(tmp / "repo", "gcp", tmp / "run", config, llm=llm,
                          sandbox_factory=fake_sandbox(list(checks or []), counter), manifest=manifest)
     events = [json.loads(line) for line in (tmp / "run" / "trace.jsonl").read_text(encoding="utf-8").splitlines()]
     return result, events, counter, tmp / "run"
@@ -195,14 +200,36 @@ def main() -> int:
           [e.get("tamper") for e in events if e["kind"] == "tool"])
 
     print("\nablation")
-    given = {"required": [{"type": "google_cloud_run_v2_service", "min": 2}],
-             "any_of": [{"types": ["google_sql_database_instance", "google_alloydb_cluster"], "min": 1}],
-             "forbidden": [{"type": "google_pubsub_topic"}]}
-    result, events, _, _ = episode([act("write_file", path="main.tf", content="x"), act("run_checks"), final("done")],
-                                   checks=["CHECKS PASSED"], manifest=given)
+    author_script = [act("write_file", path="main.tf", content="x"), act("run_checks"), final("done")]
+    episode(ANALYST + author_script, checks=["CHECKS PASSED"])
+    after_analyst = episode.prompts[len(ANALYST)]  # the Author's first prompt, after an Analyst that reported the truth
+    given = {"required": [{"capability": "container_runtime", "type": "google_cloud_run_v2_service", "min": 1},
+                          {"capability": "workload_identity", "type": "google_service_account", "min": 1}],
+             "true_requirements": TRUE_REQUIREMENTS}
+    result, events, _, _ = episode(author_script, checks=["CHECKS PASSED"], manifest=given)
     check("runs the Author alone when it is given the manifest",
-          result["system"] == "ablation" and result["termination"] == "final_answer" and result["requirements"] is None
+          result["system"] == "ablation" and result["given"] == "true_requirements"
+          and result["termination"] == "final_answer" and result["requirements"] is None
           and not any(e["agent"] == "analyst" for e in events if e["kind"] in ("tool", "llm")), result)
+    check("the Author's prompt carries the true requirements and no resource types",
+          "app.py starts an HTTP server" in json.dumps(episode.prompts[0])
+          and "google_cloud_run_v2_service" not in json.dumps(episode.prompts[0]), episode.prompts[0])
+    check("the Author's prompt is identical to the one it gets from an Analyst that reported the same requirements",
+          episode.prompts[0] == after_analyst, (episode.prompts[0], after_analyst))
+
+    def refused(manifest: dict) -> str:
+        try:
+            true_requirements(manifest)
+        except ValueError as problem:
+            return str(problem)
+        return ""
+    check("a manifest with no true requirements is refused", "no \"true_requirements\" block" in refused({"required": given["required"]}))
+    check("true requirements that disagree with the manifest's capabilities are refused",
+          "missing ['secret_store']" in refused({**given, "required": given["required"] + [
+              {"capability": "secret_store", "type": "google_secret_manager_secret"}]})
+          and "extra ['container_runtime']" in refused({**given, "required": []}))
+    check("true requirements outside the Analyst's vocabulary are refused",
+          refused({**given, "true_requirements": {"requirements": [{"capability": "load_balancer", "count": 1, "evidence": "x"}]}}) != "")
 
     print(f"\n{problems} problems")
     print("CREW WIRING TEST FAILED" if problems else "CREW WIRING TEST PASSED")

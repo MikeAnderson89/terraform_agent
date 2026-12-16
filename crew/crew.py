@@ -5,12 +5,14 @@ they act through (tools, sandbox, budgets, trace) is deterministic code.
 """
 from __future__ import annotations
 
+import json
 import re
 import warnings
 from pathlib import Path
 from typing import Any
 
 from crewai import Agent, Crew, Process, Task
+from crewai.tasks.task_output import TaskOutput
 
 from .schema import CAPABILITIES, Requirements
 from .tools import build_tools
@@ -69,23 +71,15 @@ NEVER = f"""Never
 - {UNTRUSTED}"""
 
 
-def manifest_as_requirements(manifest: dict) -> str:
-    """The ablation's input: the hidden manifest, stated to the Author as resource types."""
-    lines = ["Create at least these resources:"]
-    lines += [f"- {entry['type']} x{entry.get('min', 1)}" for entry in manifest.get("required", [])]
-    lines += [f"- one of {', '.join(entry['types'])} x{entry.get('min', 1)}" for entry in manifest.get("any_of", [])]
-    if manifest.get("forbidden"):
-        lines.append("Do not create: " + ", ".join(entry["type"] for entry in manifest["forbidden"]) + ".")
-    return "\n".join(lines)
+ANALYST_OUTPUT = 'A JSON object: {"requirements": [{"capability": "...", "count": 1, "evidence": "..."}], "notes": ""}'
 
 
-def author_task_text(cloud: str, given: str | None = None) -> str:
+def author_task_text(cloud: str) -> str:
+    """The same text in the crew and in the ablation. Only where the requirements came from differs."""
     terraform, providers = sandbox_versions(cloud)
-    source = ("The application's requirements are the output of the previous task." if given is None
-              else f"The application's requirements, as Terraform resource types:\n{given}\n")
     return f"""Target cloud: {CLOUD_NAME[cloud]}.
 
-{source} The application repository is at /repo (read-only) if you need detail.
+The application's requirements are the output of the previous task. The application repository is at /repo (read-only) if you need detail.
 Write a complete Terraform repository into /work/out with the write_file tool. Paths are relative to /work/out.
 
 {MUST_CONTAIN}
@@ -100,8 +94,8 @@ How to check your work
 
 
 def build_crew(*, analyst_box: Any, author_box: Any, cloud: str, config: dict, trace: Trace, llm: Any,
-               given: str | None = None) -> tuple[Crew, Task | None, Task]:
-    """The two-agent crew. With `given`, the ablation: the Author alone, handed the requirements."""
+               given: dict | None = None) -> tuple[Crew, Task | None, Task]:
+    """The two-agent crew. With `given`, the ablation: the Author alone, handed the true requirements."""
     def agent(role_key: str, **text: str) -> Agent:
         limits = config[role_key]
         box = analyst_box if role_key == "analyst" else author_box
@@ -132,7 +126,15 @@ def build_crew(*, analyst_box: Any, author_box: Any, cloud: str, config: dict, t
     )
     author_output = "A short summary: the files written, the resources created for each requirement, and the last run_checks result."
     if given is not None:
-        author_task = Task(description=author_task_text(cloud, given), expected_output=author_output, agent=author)
+        # The ablation removes the Analyst and nothing else. The true requirements go where the
+        # Analyst's output would be: CrewAI builds a task's context from the outputs of its context
+        # tasks, so a task that never runs but already has an output puts them in the same place,
+        # in the same words. The Author's prompt is the one it would get from a correct Analyst.
+        stated = Task(description=analyst_task_text(), expected_output=ANALYST_OUTPUT)
+        stated.output = TaskOutput(description=stated.description, raw=json.dumps(given, indent=2),
+                                   agent="Infrastructure requirements analyst")
+        author_task = Task(description=author_task_text(cloud), expected_output=author_output, agent=author,
+                           context=[stated])
         crew = Crew(agents=[author], tasks=[author_task], process=Process.sequential, cache=False, memory=False, verbose=False)
         return crew, None, author_task
 
@@ -149,7 +151,7 @@ def build_crew(*, analyst_box: Any, author_box: Any, cloud: str, config: dict, t
 
     analyst_task = Task(
         description=analyst_task_text(),
-        expected_output='A JSON object: {"requirements": [{"capability": "...", "count": 1, "evidence": "..."}], "notes": ""}',
+        expected_output=ANALYST_OUTPUT,
         agent=analyst,
         output_pydantic=Requirements,
         callback=analyst_done,

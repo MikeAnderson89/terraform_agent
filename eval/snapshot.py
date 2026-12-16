@@ -62,10 +62,16 @@ LEAK_TERMS = re.compile(
 def _excluded(relative: Path, extra_exclude: list[str], keep: list[str]) -> str | None:
     posix = relative.as_posix()
     name = relative.name.lower()
-    if any(fnmatch.fnmatch(posix.lower(), pattern.lower()) or fnmatch.fnmatch(name, pattern.lower()) for pattern in keep):
-        return None
+    # Version control, dependencies and build output are never the prototype's own files, so --keep
+    # cannot bring them back. Without this, --keep "*.md" would copy every README under node_modules.
+    if {part.lower() for part in relative.parts[:-1]} & RULES[0][1]:
+        return RULES[0][0]
+    # --exclude beats --keep. An exclusion is a reviewed decision that a file must not reach the agents,
+    # so a broad --keep "*.md" must not bring back a document inside a folder that was excluded.
     if any(fnmatch.fnmatch(posix.lower(), pattern.lower()) or fnmatch.fnmatch(name, pattern.lower()) for pattern in extra_exclude):
         return "excluded by you (--exclude)"
+    if any(fnmatch.fnmatch(posix.lower(), pattern.lower()) or fnmatch.fnmatch(name, pattern.lower()) for pattern in keep):
+        return None
     parents = {part.lower() for part in relative.parts[:-1]}
     for reason, directories, globs in RULES:
         if parents & directories:

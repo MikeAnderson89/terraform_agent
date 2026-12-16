@@ -12,6 +12,11 @@ sees a check result.
 The digest is fixed and stated: the file tree, the dependency manifests, and
 the environment and configuration files. A monorepo does not fit usefully in
 one prompt, so this is a choice, and the write-up defends it.
+
+--vocabulary runs the control: the same single call over the same digest, with
+the Analyst's capability list added to the prompt. The crew's first agent is
+handed that list and the plain baseline is not, so without the control a gap in
+completeness could come from the list and not from exploring or from the loop.
 """
 from __future__ import annotations
 
@@ -41,6 +46,7 @@ from crewai.events.types.llm_events import LLMCallCompletedEvent  # noqa: E402
 
 from crew.crew import CLOUD_NAME, MUST_CONTAIN, NEVER, REPO_ROOT, sandbox_versions  # noqa: E402
 from crew.run import load_config, repo_label  # noqa: E402
+from crew.schema import CAPABILITIES  # noqa: E402
 from crew.trace import tree_hash  # noqa: E402
 
 SKIP_DIRS = {".git", "node_modules", ".venv", "venv", "__pycache__", "dist", "build", ".next", ".cache", ".terraform"}
@@ -95,14 +101,26 @@ def policies_text(cloud: str) -> str:
                      for path in paths if path.name != "__init__.py")
 
 
-def build_prompt(cloud: str, digest: str) -> list[dict[str, str]]:
+def vocabulary_text() -> str:
+    """The Analyst's capability list, word for word. Only the control baseline is given it.
+
+    The list alone, without the Analyst's rule about imports: the baseline cannot see imports,
+    so that rule would change what it does for a different reason. One thing changes at a time.
+    """
+    lines = "\n".join(f"- {name}: {meaning}" for name, meaning in CAPABILITIES.items())
+    return ("\nAn application can need any of these capabilities. Decide which ones this application needs, "
+            f"and provide the resources for each of them:\n{lines}\n")
+
+
+def build_prompt(cloud: str, digest: str, vocabulary: bool = False) -> list[dict[str, str]]:
     terraform, providers = sandbox_versions(cloud)
+    extra = vocabulary_text() if vocabulary else ""
     system = ("You write Terraform. You are given a digest of an application repository and you return a complete "
               "Terraform repository for it in one answer. You cannot run anything and you get no second attempt.")
     user = f"""Target cloud: {CLOUD_NAME[cloud]}.
 
 Work out what infrastructure the application needs from the digest below, then write the Terraform repository for it.
-
+{extra}
 {MUST_CONTAIN}
 
 The repository will be checked with terraform validate and a security baseline. Terraform is {terraform}.
@@ -145,16 +163,19 @@ def write_files(out: Path, files: dict[str, str]) -> tuple[list[str], list[str]]
     return written, refused + list(files)[MAX_FILES:]
 
 
-def run_baseline(repo: Path, cloud: str, run_dir: Path, config: dict, *, llm: Any = None) -> dict[str, Any]:
+def run_baseline(repo: Path, cloud: str, run_dir: Path, config: dict, *, llm: Any = None,
+                 vocabulary: bool = False) -> dict[str, Any]:
+    """One call, no tools. With vocabulary, the control: the same call with the capability list added."""
     out = run_dir / "out"
     if out.exists() and any(out.iterdir()):
         raise SystemExit(f"{out} is not empty; give a new --run-dir")
     out.mkdir(parents=True, exist_ok=True)
     started = time.monotonic()
     digest = repo_digest(repo)
-    messages = build_prompt(cloud, digest)
+    messages = build_prompt(cloud, digest, vocabulary)
     if llm is None:
-        llm = crewai.LLM(model=config["model"], temperature=config.get("temperature"))
+        # llm_options carries provider settings from crew/config.json, such as {"api": "responses"}.
+        llm = crewai.LLM(model=config["model"], temperature=config.get("temperature"), **config.get("llm_options", {}))
 
     usage: dict[str, Any] = {}
     termination, error, answer = "final_answer", None, ""
@@ -177,7 +198,7 @@ def run_baseline(repo: Path, cloud: str, run_dir: Path, config: dict, *, llm: An
         tokens = (sum(len(message["content"]) for message in messages) + len(answer)) // 4
     (run_dir / "answer.txt").write_text(answer, encoding="utf-8")
     result = {
-        "system": "baseline", "repo": repo_label(repo), "cloud": cloud, "model": config["model"],
+        "system": "baseline_vocab" if vocabulary else "baseline", "repo": repo_label(repo), "cloud": cloud, "model": config["model"],
         "temperature": config.get("temperature"), "crewai": crewai.__version__,
         "policies_hash": tree_hash(REPO_ROOT / "policies"),
         "started": datetime.now(timezone.utc).isoformat(timespec="seconds"),
@@ -197,6 +218,7 @@ def main() -> int:
     parser.add_argument("--cloud", required=True, choices=("gcp", "azure"))
     parser.add_argument("--run-dir", type=Path, help="default: traces/<time>-baseline-<repo>-<cloud>")
     parser.add_argument("--model", help="overrides crew/config.json")
+    parser.add_argument("--vocabulary", action="store_true", help="the control: add the Analyst's capability list to the prompt")
     args = parser.parse_args()
     config = load_config()
     if args.model:
@@ -207,7 +229,7 @@ def main() -> int:
     stamp = datetime.now(timezone.utc).strftime("%Y%m%d-%H%M%S")
     label = repo_label(args.repo.resolve())
     run_dir = (args.run_dir or REPO_ROOT / "traces" / f"{stamp}-baseline-{label}-{args.cloud}").resolve()
-    result = run_baseline(args.repo.resolve(), args.cloud, run_dir, config)
+    result = run_baseline(args.repo.resolve(), args.cloud, run_dir, config, vocabulary=args.vocabulary)
     print(f"ended: {result['termination']}   files: {result['files_written']}   tokens: {result['tokens']}"
           f"{'' if result['tokens_measured'] else ' (estimated)'}   digest: {result['digest_chars']} characters")
     if result["error"]:

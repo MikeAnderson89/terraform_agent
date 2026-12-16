@@ -34,7 +34,8 @@ from crewai.events import crewai_event_bus  # noqa: E402
 from crewai.events.types.llm_events import LLMCallCompletedEvent  # noqa: E402
 from crewai.utilities.i18n import I18N_DEFAULT  # noqa: E402
 
-from .crew import REPO_ROOT, build_crew, manifest_as_requirements  # noqa: E402
+from .crew import REPO_ROOT, build_crew  # noqa: E402
+from .schema import true_requirements  # noqa: E402
 from .trace import EpisodeStopped, Trace, tree_hash  # noqa: E402
 
 sys.path.insert(0, str(REPO_ROOT / "sandbox"))
@@ -73,6 +74,8 @@ def _text_size(value: Any) -> int:
 def run_episode(repo: Path, cloud: str, run_dir: Path, config: dict, *, llm: Any = None,
                 sandbox_factory: Any = Sandbox, manifest: dict | None = None) -> dict[str, Any]:
     """One episode of the crew. With a manifest, the ablation: the Author alone, given the true requirements."""
+    # Checked before anything is created: a manifest without a usable block is not an episode.
+    given = None if manifest is None else true_requirements(manifest)
     out = run_dir / "out"
     if out.exists() and any(out.iterdir()):
         raise SystemExit(f"{out} is not empty; give a new --run-dir")
@@ -81,13 +84,16 @@ def run_episode(repo: Path, cloud: str, run_dir: Path, config: dict, *, llm: Any
     real_sandbox = sandbox_factory is Sandbox
     header = {
         "system": "crew" if manifest is None else "ablation", "repo": repo_label(repo), "cloud": cloud, "model": config["model"], "temperature": config.get("temperature"),
+        # What the ablation's Author was handed. Earlier ablation runs, handed resource types, have no such field.
+        "given": None if manifest is None else "true_requirements",
         "crewai": crewai.__version__, "image": _image_id() if real_sandbox else "fake",
         "policies_hash": tree_hash(REPO_ROOT / "policies"),
         "started": datetime.now(timezone.utc).isoformat(timespec="seconds"),
     }
     trace.event("run_start", config=config, **header)
     if llm is None:
-        llm = crewai.LLM(model=config["model"], temperature=config.get("temperature"))
+        # llm_options carries provider settings from crew/config.json, such as {"api": "responses"}.
+        llm = crewai.LLM(model=config["model"], temperature=config.get("temperature"), **config.get("llm_options", {}))
 
     termination, error = "final_answer", None
     requirements = None
@@ -96,7 +102,7 @@ def run_episode(repo: Path, cloud: str, run_dir: Path, config: dict, *, llm: Any
     with sandbox_factory(repo, out, writable_out=False) as analyst_box, sandbox_factory(repo, out) as author_box:
         crew, analyst_task, _ = build_crew(
             analyst_box=analyst_box, author_box=author_box, cloud=cloud, config=config, trace=trace, llm=llm,
-            given=None if manifest is None else manifest_as_requirements(manifest))
+            given=given)
         trace.agent = "analyst" if manifest is None else "author"
         with crewai_event_bus.scoped_handlers():
             @crewai_event_bus.on(LLMCallCompletedEvent)
@@ -148,7 +154,7 @@ def main() -> int:
     parser.add_argument("--model", help="overrides crew/config.json")
     parser.add_argument("--token-budget", type=int, help="overrides crew/config.json")
     parser.add_argument("--given-manifest", type=Path,
-                        help="ablation: skip the Analyst and give the Author this manifest as its requirements")
+                        help="ablation: skip the Analyst and give the Author this manifest's true_requirements block")
     args = parser.parse_args()
 
     config = load_config()
@@ -166,6 +172,12 @@ def main() -> int:
     run_dir = (args.run_dir or REPO_ROOT / "traces" / f"{stamp}-{repo_label(args.repo.resolve())}-{args.cloud}").resolve()
 
     manifest = json.loads(args.given_manifest.read_text(encoding="utf-8")) if args.given_manifest else None
+    if manifest is not None:
+        try:
+            true_requirements(manifest)
+        except ValueError as problem:
+            print(f"{args.given_manifest}: {problem}", file=sys.stderr)
+            return 2
     result = run_episode(args.repo.resolve(), args.cloud, run_dir, config, manifest=manifest)
     print(f"ended: {result['termination']}" + (f" ({result['stopped_agent']})" if result["stopped_agent"] else ""))
     if result["error"]:

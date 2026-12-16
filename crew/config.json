@@ -1,6 +1,7 @@
 {
-  "model": "anthropic/claude-opus-5-5",
+  "model": "azure/gpt-6.2-astra",
   "temperature": null,
+  "llm_options": {"api": "responses", "store": false},
   "analyst": {"max_iter": 30, "max_execution_time": 600},
   "author": {"max_iter": 40, "max_execution_time": 1500},
   "token_budget": 600000,

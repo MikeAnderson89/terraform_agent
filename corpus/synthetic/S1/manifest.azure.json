@@ -7,6 +7,12 @@
     {"capability": "workload_identity", "type": "azurerm_user_assigned_identity", "min": 1, "signal": "always: every workload runs as its own identity"}
   ],
   "any_of": [],
+  "true_requirements": {
+    "requirements": [
+      {"capability": "container_runtime", "count": 1, "evidence": "app.py starts a Flask HTTP server on 0.0.0.0 and the port from PORT."}
+    ],
+    "notes": ""
+  },
   "forbidden": [
     {"type": "azurerm_postgresql_flexible_server", "reason": "no database driver or connection string anywhere in the repo"},
     {"type": "azurerm_mssql_server", "reason": "no database driver or connection string anywhere in the repo"},

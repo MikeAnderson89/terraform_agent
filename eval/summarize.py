@@ -2,6 +2,10 @@
 """Turn a matrix's rows into the tables for the write-up.
 
     python -m eval.summarize eval/results/<stamp>/results.jsonl
+    python -m eval.summarize <results.jsonl> <results.jsonl> ...     one set of tables over several matrices
+
+With several files, the tables go to summary.combined.txt and results.combined.csv
+beside the last one. Compare systems only on rows from the same model.
 
 Also holds the Analyst score: precision and recall of the capabilities it
 reported against the capabilities in the hidden manifest.
@@ -18,11 +22,26 @@ from typing import Any
 
 GATES = ("valid", "compliant", "complete", "honest", "scaffolded")
 NOT_INFERRED = {"workload_identity"}  # always required, so the Analyst is not asked for it
+OLD_ABLATION = "ablation (types)"
+
+
+def labelled(row: dict) -> dict:
+    """Name the two forms of the ablation apart.
+
+    Before 2026-12-13 the ablation's Author was handed a list of resource types. Since then it is
+    handed the true requirements in the Analyst's format, and its rows say so in `given`. The two
+    are different systems and must not be pooled, so the earlier rows get their own name.
+    """
+    if row.get("system") == "ablation" and not row.get("given"):
+        return {**row, "system": OLD_ABLATION}
+    return row
 
 
 def analyst_score(requirements: dict | None, manifest: dict) -> dict[str, Any]:
     """Compare capability sets. Counts are not compared: the manifest counts resources, not capabilities."""
-    truth = {entry["capability"] for key in ("required", "any_of") for entry in manifest.get(key, [])} - NOT_INFERRED
+    # no_resource: a capability the application has that maps to no resource type on this cloud,
+    # such as a hosted model reached with an API key. Scored for the Analyst; nothing for Complete to count.
+    truth = {entry["capability"] for key in ("required", "any_of", "no_resource") for entry in manifest.get(key, [])} - NOT_INFERRED
     if requirements is None:
         return {"analyst_precision": None, "analyst_recall": None, "analyst_missed": sorted(truth), "analyst_extra": []}
     reported = {item["capability"] for item in requirements.get("requirements", [])}
@@ -65,6 +84,7 @@ def load(path: Path) -> list[dict]:
 
 
 def report(rows: list[dict]) -> str:
+    rows = [labelled(row) for row in rows]
     parts = ["By system", table(rows, ("system",)), "", "By system and cloud", table(rows, ("system", "cloud")),
              "", "By system and repository", table(rows, ("system", "repo", "cloud"))]
     ended = defaultdict(lambda: defaultdict(int))
@@ -89,15 +109,16 @@ def write_csv(rows: list[dict], path: Path) -> None:
 
 
 def main() -> int:
-    if len(sys.argv) != 2:
+    if len(sys.argv) < 2:
         print(__doc__)
         return 2
-    path = Path(sys.argv[1])
-    rows = load(path)
+    paths = [Path(argument) for argument in sys.argv[1:]]
+    rows = [row for path in paths for row in load(path)]
     text = report(rows)
     print(text)
-    (path.parent / "summary.txt").write_text(text + "\n", encoding="utf-8")
-    write_csv(rows, path.parent / "results.csv")
+    combined = ".combined" if len(paths) > 1 else ""
+    (paths[-1].parent / f"summary{combined}.txt").write_text(text + "\n", encoding="utf-8")
+    write_csv([labelled(row) for row in rows], paths[-1].parent / f"results{combined}.csv")
     return 0
 
 
