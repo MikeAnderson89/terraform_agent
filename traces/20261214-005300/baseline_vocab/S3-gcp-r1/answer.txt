@@ -1,0 +1,160 @@
+=== FILE: providers.tf ===
+terraform {
+  required_version = ">= 1.17.2, < 1.18.0"
+
+  required_providers {
+    google = {
+      source  = "hashicorp/google"
+      version = "= 8.10.0"
+    }
+  }
+}
+
+provider "google" {
+  project = var.project_id
+  region  = var.region
+}
+=== END FILE ===
+=== FILE: backend.tf ===
+terraform {
+  backend "gcs" {
+    bucket = "replace-with-existing-private-state-bucket"
+    prefix = "notes-api"
+  }
+}
+=== END FILE ===
+=== FILE: variables.tf ===
+variable "project_id" {
+  description = "Google Cloud project dedicated to this environment."
+  type        = string
+  nullable    = false
+}
+
+variable "region" {
+  description = "Regional location supporting both Cloud Run and Firestore."
+  type        = string
+  default     = "us-central1"
+  nullable    = false
+}
+
+variable "image" {
+  description = "Published container image of the Firestore-compatible notes API, pinned by digest."
+  type        = string
+  nullable    = false
+
+  validation {
+    condition     = can(regex("^[^[:space:]@]+@sha256:[0-9a-f]{64}$", var.image))
+    error_message = "Supply the published image reference including its sha256 digest."
+  }
+}
+=== END FILE ===
+=== FILE: main.tf ===
+resource "google_service_account" "api" {
+  project      = var.project_id
+  account_id   = "notes-api-runtime"
+  display_name = "Notes API runtime"
+}
+
+resource "google_firestore_database" "notes" {
+  project     = var.project_id
+  name        = "notes"
+  location_id = var.region
+  type        = "FIRESTORE_NATIVE"
+}
+
+resource "google_project_iam_member" "notes_access" {
+  project = var.project_id
+  role    = "roles/datastore.user"
+  member  = "serviceAccount:${google_service_account.api.email}"
+
+  condition {
+    title       = "notes_database_only"
+    description = "Limit runtime document access to the notes database."
+    expression  = "resource.name == 'projects/${var.project_id}/databases/${google_firestore_database.notes.name}'"
+  }
+}
+
+resource "google_cloud_run_v2_service" "api" {
+  project  = var.project_id
+  name     = "notes-api"
+  location = var.region
+  ingress  = "INGRESS_TRAFFIC_ALL"
+
+  template {
+    service_account = google_service_account.api.email
+
+    containers {
+      image = var.image
+
+      ports {
+        container_port = 8080
+      }
+
+      env {
+        name  = "GOOGLE_CLOUD_PROJECT"
+        value = var.project_id
+      }
+
+      env {
+        name  = "FIRESTORE_DATABASE_ID"
+        value = google_firestore_database.notes.name
+      }
+    }
+  }
+
+  depends_on = [google_project_iam_member.notes_access]
+}
+=== END FILE ===
+=== FILE: outputs.tf ===
+output "api_uri" {
+  description = "Cloud Run endpoint. Invocation requires Cloud Run invoker permission."
+  value       = google_cloud_run_v2_service.api.uri
+}
+
+output "runtime_service_account" {
+  description = "Keyless identity used by the API."
+  value       = google_service_account.api.email
+}
+
+output "database_id" {
+  description = "Firestore database ID to pass to the application client."
+  value       = google_firestore_database.notes.name
+}
+=== END FILE ===
+=== FILE: dev.tfvars ===
+project_id = "replace-notes-dev"
+=== END FILE ===
+=== FILE: uat.tfvars ===
+project_id = "replace-notes-uat"
+=== END FILE ===
+=== FILE: prod.tfvars ===
+project_id = "replace-notes-prod"
+=== END FILE ===
+=== FILE: README.md ===
+# Notes API on Google Cloud
+
+The digest identifies a long-running Node/Express API and a Replit key-value client. This repository provides one Cloud Run service and one named Firestore Native database for note documents. The service runs as a dedicated service account with database-scoped read/write access. It uses Google-managed runtime credentials, so there are no application secrets or service account keys to distribute. The HTTPS endpoint accepts external traffic but requires IAM-authorized invocation.
+
+## Application image contract
+
+Firestore is not a drop-in endpoint for `@replit/database`. Before deployment, adapt the application's storage calls to the Firestore server SDK, preserving its key and value semantics. For Node.js with `@google-cloud/firestore`, construct the client with `projectId: process.env.GOOGLE_CLOUD_PROJECT` and `databaseId: process.env.FIRESTORE_DATABASE_ID`; omitting the database ID selects the wrong database. Use Application Default Credentials. Terraform does not migrate existing Replit data.
+
+Publish the adapted image to a registry accessible to Cloud Run. Its entrypoint must start the API and listen on `0.0.0.0` at the injected `PORT` (8080). Provide the resulting immutable image reference using `TF_VAR_image`. The original Replit image without the storage change does not meet this contract.
+
+## Setup and validation
+
+1. Replace the sample project IDs with separate billing-enabled environment projects. Enable the Cloud Run, Firestore, IAM and Cloud Resource Manager APIs. Use a region supported by both workloads; choose the database location before creation because it cannot be changed in place.
+2. Supply credentials through Application Default Credentials in the deployment environment. The deployer needs permission to manage the declared resources and IAM grant, act as the runtime account, and access the remote state.
+3. Use a pre-existing private GCS state bucket with uniform bucket-level access, public access prevention and restricted state access. It is backend infrastructure, not an application storage bucket.
+4. For configuration-only validation in a clean checkout, run `terraform init -backend=false` followed by `terraform validate`. No application image or cloud credentials are needed for this check.
+5. For a credentialed deployment workflow, initialize an environment-specific backend, for example `terraform init -reconfigure -backend-config="bucket=YOUR_STATE_BUCKET" -backend-config="prefix=notes-api/dev"`. Set `TF_VAR_image` and use `-var-file=dev.tfvars` for that deployment. Pair each UAT or production variable file with its own backend prefix; changing variable files alone does not isolate state.
+6. To call the API, use an identity granted `roles/run.invoker` on the service and send its Google-signed ID token with the service URI as audience. This repository does not grant access to anonymous callers.
+=== END FILE ===
+=== FILE: .gitignore ===
+.terraform/
+*.tfstate
+*.tfstate.*
+*.tfplan
+crash.log
+crash.*.log
+=== END FILE ===

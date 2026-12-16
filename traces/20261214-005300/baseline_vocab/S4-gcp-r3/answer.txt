@@ -1,0 +1,315 @@
+=== FILE: providers.tf ===
+terraform {
+  required_version = ">= 1.17.2, < 1.18.0"
+
+  required_providers {
+    google = {
+      source  = "hashicorp/google"
+      version = "= 8.10.0"
+    }
+  }
+}
+
+provider "google" {
+  project = var.project_id
+  region  = var.region
+}
+=== END FILE ===
+=== FILE: backend.tf ===
+terraform {
+  backend "gcs" {
+    bucket = "replace-with-existing-private-tfstate-bucket"
+    prefix = "flask-postgres"
+  }
+}
+=== END FILE ===
+=== FILE: variables.tf ===
+variable "project_id" {
+  description = "Google Cloud project for this environment."
+  type        = string
+}
+
+variable "region" {
+  description = "Region shared by Cloud Run, its subnet and Cloud SQL."
+  type        = string
+  default     = "us-central1"
+}
+
+variable "environment" {
+  type = string
+
+  validation {
+    condition     = contains(["dev", "uat", "prod"], var.environment)
+    error_message = "Choose dev, uat or prod."
+  }
+}
+
+variable "image" {
+  description = "Published container image containing the application and its Python dependencies."
+  type        = string
+}
+
+variable "database_url_env" {
+  description = "Environment variable from which the application reads a PostgreSQL URI."
+  type        = string
+  default     = "DATABASE_URL"
+}
+
+variable "db_password" {
+  description = "Database password supplied by the deployment secret system. Not persisted in state."
+  type        = string
+  sensitive   = true
+  ephemeral   = true
+  nullable    = false
+
+  validation {
+    condition     = can(regex("^[a-zA-Z0-9._~-]{32,128}$", var.db_password))
+    error_message = "Supply a randomly generated password of 32 to 128 URI-unreserved characters."
+  }
+}
+
+variable "credential_revision" {
+  description = "Increment when changing db_password to update both write-only destinations."
+  type        = number
+  default     = 1
+
+  validation {
+    condition     = var.credential_revision >= 1 && floor(var.credential_revision) == var.credential_revision
+    error_message = "Use a positive integer revision."
+  }
+}
+=== END FILE ===
+=== FILE: network.tf ===
+locals {
+  name = "flask-${var.environment}"
+}
+
+resource "google_compute_network" "app" {
+  name                    = local.name
+  auto_create_subnetworks = false
+}
+
+resource "google_compute_subnetwork" "run" {
+  name          = "${local.name}-run"
+  region        = var.region
+  network       = google_compute_network.app.id
+  ip_cidr_range = "10.42.0.0/24"
+}
+
+resource "google_compute_global_address" "sql_range" {
+  name          = "${local.name}-sql-range"
+  purpose       = "VPC_PEERING"
+  address_type  = "INTERNAL"
+  prefix_length = 24
+  network       = google_compute_network.app.id
+}
+
+resource "google_service_networking_connection" "sql" {
+  network                 = google_compute_network.app.id
+  service                 = "servicenetworking.googleapis.com"
+  reserved_peering_ranges = [google_compute_global_address.sql_range.name]
+}
+=== END FILE ===
+=== FILE: database.tf ===
+resource "google_sql_database_instance" "postgres" {
+  name                = "${local.name}-pg"
+  region              = var.region
+  database_version    = "POSTGRES_16"
+  deletion_protection = true
+
+  settings {
+    edition                     = "ENTERPRISE"
+    tier                        = "db-custom-1-3840"
+    deletion_protection_enabled = true
+
+    backup_configuration {
+      enabled                        = true
+      point_in_time_recovery_enabled = true
+    }
+
+    ip_configuration {
+      ipv4_enabled    = false
+      private_network = google_compute_network.app.id
+      ssl_mode        = "ENCRYPTED_ONLY"
+    }
+  }
+
+  depends_on = [google_service_networking_connection.sql]
+}
+
+resource "google_sql_database" "app" {
+  name     = "app"
+  instance = google_sql_database_instance.postgres.name
+}
+
+resource "google_sql_user" "app" {
+  name                = "flask_app"
+  instance            = google_sql_database_instance.postgres.name
+  password_wo         = var.db_password
+  password_wo_version = var.credential_revision
+}
+
+resource "google_secret_manager_secret" "dsn" {
+  secret_id = "${local.name}-database-url"
+
+  replication {
+    auto {}
+  }
+}
+
+resource "google_secret_manager_secret_version" "dsn" {
+  secret                 = google_secret_manager_secret.dsn.id
+  secret_data_wo         = "postgresql://${google_sql_user.app.name}:${var.db_password}@${google_sql_database_instance.postgres.private_ip_address}:5432/${google_sql_database.app.name}?sslmode=require"
+  secret_data_wo_version = var.credential_revision
+}
+=== END FILE ===
+=== FILE: service.tf ===
+resource "google_service_account" "web" {
+  account_id   = "${local.name}-web"
+  display_name = "Flask HTTP service (${var.environment})"
+}
+
+resource "google_secret_manager_secret_iam_member" "web_reads_dsn" {
+  secret_id = google_secret_manager_secret.dsn.id
+  role      = "roles/secretmanager.secretAccessor"
+  member    = "serviceAccount:${google_service_account.web.email}"
+}
+
+resource "google_cloud_run_v2_service" "web" {
+  name     = local.name
+  location = var.region
+  ingress  = "INGRESS_TRAFFIC_ALL"
+
+  template {
+    service_account = google_service_account.web.email
+
+    scaling {
+      max_instance_count = 10
+    }
+
+    vpc_access {
+      egress = "PRIVATE_RANGES_ONLY"
+
+      network_interfaces {
+        network    = google_compute_network.app.name
+        subnetwork = google_compute_subnetwork.run.name
+      }
+    }
+
+    containers {
+      image   = var.image
+      command = ["gunicorn"]
+      args    = ["--bind", "0.0.0.0:8080", "app:app"]
+
+      ports {
+        container_port = 8080
+      }
+
+      env {
+        name = var.database_url_env
+
+        value_source {
+          secret_key_ref {
+            secret  = google_secret_manager_secret.dsn.secret_id
+            version = google_secret_manager_secret_version.dsn.version
+          }
+        }
+      }
+    }
+  }
+
+  depends_on = [google_secret_manager_secret_iam_member.web_reads_dsn]
+}
+=== END FILE ===
+=== FILE: outputs.tf ===
+output "service_url" {
+  description = "HTTPS endpoint; invocation requires Cloud Run invoker permission."
+  value       = google_cloud_run_v2_service.web.uri
+}
+
+output "service_account" {
+  value = google_service_account.web.email
+}
+
+output "database_instance" {
+  value = google_sql_database_instance.postgres.connection_name
+}
+
+output "database_name" {
+  value = google_sql_database.app.name
+}
+=== END FILE ===
+=== FILE: dev.tfvars ===
+project_id  = "example-flask-dev"
+environment = "dev"
+image       = "us-central1-docker.pkg.dev/example-flask-dev/apps/flask:release"
+=== END FILE ===
+=== FILE: uat.tfvars ===
+project_id  = "example-flask-uat"
+environment = "uat"
+image       = "us-central1-docker.pkg.dev/example-flask-uat/apps/flask:release"
+=== END FILE ===
+=== FILE: prod.tfvars ===
+project_id  = "example-flask-prod"
+environment = "prod"
+image       = "us-central1-docker.pkg.dev/example-flask-prod/apps/flask:release"
+=== END FILE ===
+=== FILE: README.md ===
+# Flask on Cloud Run with private PostgreSQL
+
+| Capability | What this repository creates |
+| --- | --- |
+| Container runtime | One Cloud Run service running Gunicorn on port 8080 as a dedicated service account. Its HTTPS endpoint accepts external traffic but requires IAM-authenticated invocation. |
+| Relational database | One Cloud SQL PostgreSQL instance and application database. Cloud Run connects directly over a regional subnet and private services access. SQL has no public IP, requires TLS, and has backups, point-in-time recovery and deletion protection. |
+| Secret store | One Secret Manager secret: the database connection URI, including the application database user's password. The service account has access to this secret only; the revision references a specific secret version. |
+
+The deployment command establishes the HTTP entry point. `psycopg2-binary` and `schema.sql` indicate PostgreSQL. The digest lists but does not show `app.py`, so verify the connection contract before deploying: the assumed input is a PostgreSQL URI in `DATABASE_URL`. Change `database_url_env` if the image expects a different variable name. The SQL file alone does not establish a migration workload or schedule.
+
+## Preparation
+
+1. Use a separate project per environment. Enable billing and the Compute Engine, Service Networking, Cloud SQL Admin, IAM, Cloud Run and Secret Manager APIs. Use deployment credentials authorized to create the declared resources and attach the runtime service account.
+2. Package `app.py` and its dependencies in a Linux container with `gunicorn` on its executable path and `app.py` importable from its working directory. Publish it to an existing registry accessible to Cloud Run. Replace the sample project and image in each tfvars file; prefer an immutable image digest.
+3. Use an existing, access-restricted GCS state bucket with versioning, uniform bucket-level access and public access prevention. Replace the backend placeholder or override it during initialization. Backend storage is not application object storage.
+4. Keep a randomly generated database password in the deployment secret system and inject it as `TF_VAR_db_password` in credentialed runs. Do not place it in a tfvars file or command line. Terraform uses an ephemeral input and write-only provider attributes.
+
+## Validation and environment selection
+
+For schema validation without cloud credentials, in a clean checkout:
+
+```sh
+terraform init -backend=false
+terraform validate
+```
+
+For a credentialed deployment, initialize the remote backend with a distinct prefix for the selected environment. For example, for development:
+
+```sh
+terraform init -reconfigure \
+  -backend-config="bucket=YOUR_EXISTING_STATE_BUCKET" \
+  -backend-config="prefix=flask-postgres/dev"
+```
+
+Use `-var-file=dev.tfvars` in the matching deployment workflow. Use corresponding prefixes and variable files for UAT and production; a tfvars file does not itself isolate state.
+
+## Operation
+
+- Before serving database-backed requests, initialize the database with the application's `schema.sql` using an authorized database session with private network access. Ensure the application user has the required privileges on the resulting tables.
+- Authorize specific callers with `roles/run.invoker` on the service. They must present an identity token for the service URL. No anonymous invocation or application-level identity provider is configured.
+- To rotate the database credential, update the injected password and increment `credential_revision` together. This changes the SQL password and rolls out a service revision using the new secret version. Coordinate the rollout: old instances cannot open new connections with the previous password after the database changes.
+- SQL deletion protection is enabled both in Terraform and on the instance. Decommissioning requires an explicit protection change first.
+=== END FILE ===
+=== FILE: .gitignore ===
+.terraform/
+*.tfstate
+*.tfstate.*
+*.tfplan
+crash.log
+crash.*.log
+.env
+.env.*
+*.auto.tfvars
+*.auto.tfvars.json
+terrafform.tfvars
+terraform.tfvars
+terraform.tfvars.json
+=== END FILE ===

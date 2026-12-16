@@ -1,0 +1,343 @@
+=== FILE: providers.tf ===
+terraform {
+  required_version = ">= 1.17.2, < 1.18.0"
+
+  required_providers {
+    azurerm = {
+      source  = "hashicorp/azurerm"
+      version = "= 5.14.0"
+    }
+  }
+}
+
+provider "azurerm" {
+  features {}
+}
+=== END FILE ===
+=== FILE: backend.tf ===
+terraform {
+  backend "azurerm" {
+    resource_group_name  = "replace-state-rg"
+    storage_account_name = "replacestatestorage"
+    container_name       = "tfstate"
+    use_azuread_auth     = true
+    # Supply an environment-specific key during backend initialization.
+  }
+}
+=== END FILE ===
+=== FILE: variables.tf ===
+variable "environment" {
+  type = string
+
+  validation {
+    condition     = contains(["dev", "uat", "prod"], var.environment)
+    error_message = "Use dev, uat or prod."
+  }
+}
+
+variable "location" {
+  type    = string
+  default = "eastus"
+}
+
+variable "namespace" {
+  type        = string
+  description = "Organization-specific prefix for globally named resources."
+
+  validation {
+    condition     = can(regex("^[a-z][a-z0-9]{2,10}$", var.namespace))
+    error_message = "Use 3 to 11 lowercase alphanumeric characters beginning with a letter."
+  }
+}
+
+variable "app_image" {
+  type        = string
+  description = "Published, anonymously pullable Linux image containing the application and its dependencies."
+}
+
+variable "database_url_env" {
+  type        = string
+  description = "Environment variable from which the application reads its PostgreSQL URI."
+  default     = "DATABASE_URL"
+}
+
+variable "admin_password" {
+  type        = string
+  sensitive   = true
+  ephemeral   = true
+  description = "Bootstrap administrator password from the deployment credential manager."
+}
+
+variable "admin_password_version" {
+  type    = number
+  default = 1
+}
+
+variable "app_db_password" {
+  type        = string
+  sensitive   = true
+  ephemeral   = true
+  description = "Password for the restricted webapp database role; supplied by the deployment credential manager."
+
+  validation {
+    condition     = can(regex("^[A-Za-z0-9._~-]{24,100}$", var.app_db_password))
+    error_message = "Generate a 24-100 character password using URI-unreserved characters."
+  }
+}
+
+variable "app_db_password_version" {
+  type    = number
+  default = 1
+}
+=== END FILE ===
+=== FILE: main.tf ===
+data "azurerm_client_config" "deployment" {}
+
+locals {
+  prefix = "${var.namespace}-${var.environment}"
+}
+
+resource "azurerm_resource_group" "app" {
+  name     = "${local.prefix}-rg"
+  location = var.location
+}
+
+resource "azurerm_user_assigned_identity" "web" {
+  name                = "${local.prefix}-web"
+  resource_group_name = azurerm_resource_group.app.name
+  location            = azurerm_resource_group.app.location
+}
+
+resource "azurerm_container_app_environment" "app" {
+  name                     = "${local.prefix}-env"
+  resource_group_name      = azurerm_resource_group.app.name
+  location                 = azurerm_resource_group.app.location
+  infrastructure_subnet_id = azurerm_subnet.runtime.id
+
+  workload_profile {
+    name                  = "Consumption"
+    workload_profile_type = "Consumption"
+  }
+}
+
+resource "azurerm_container_app" "web" {
+  name                         = "${local.prefix}-api"
+  container_app_environment_id = azurerm_container_app_environment.app.id
+  resource_group_name          = azurerm_resource_group.app.name
+  revision_mode                = "Single"
+  workload_profile_name        = "Consumption"
+
+  identity {
+    type         = "UserAssigned"
+    identity_ids = [azurerm_user_assigned_identity.web.id]
+  }
+
+  secret {
+    name                = "database-url"
+    key_vault_secret_id = azurerm_key_vault_secret.database_url.versionless_id
+    identity            = azurerm_user_assigned_identity.web.id
+  }
+
+  template {
+    min_replicas = 1
+    max_replicas = 1
+
+    container {
+      name    = "web"
+      image   = var.app_image
+      command = ["gunicorn"]
+      args    = ["--bind", "0.0.0.0:8080", "app:app"]
+      cpu     = 0.25
+      memory  = "0.5Gi"
+
+      env {
+        name        = var.database_url_env
+        secret_name = "database-url"
+      }
+    }
+  }
+
+  ingress {
+    external_enabled           = true
+    target_port                = 8080
+    transport                  = "http"
+    allow_insecure_connections = false
+
+    traffic_weight {
+      latest_revision = true
+      percentage      = 100
+    }
+  }
+
+  depends_on = [azurerm_role_assignment.web_secret_reader]
+}
+=== END FILE ===
+=== FILE: network.tf ===
+resource "azurerm_virtual_network" "app" {
+  name                = "${local.prefix}-vnet"
+  resource_group_name = azurerm_resource_group.app.name
+  location            = azurerm_resource_group.app.location
+  address_space       = ["10.76.0.0/16"]
+}
+
+resource "azurerm_subnet" "runtime" {
+  name                 = "container-apps"
+  resource_group_name  = azurerm_resource_group.app.name
+  virtual_network_name = azurerm_virtual_network.app.name
+  address_prefixes     = ["10.76.0.0/23"]
+
+  delegation {
+    name = "container-apps"
+    service_delegation {
+      name    = "Microsoft.App/environments"
+      actions = ["Microsoft.Network/virtualNetworks/subnets/join/action"]
+    }
+  }
+}
+
+resource "azurerm_subnet" "database" {
+  name                 = "postgres"
+  resource_group_name  = azurerm_resource_group.app.name
+  virtual_network_name = azurerm_virtual_network.app.name
+  address_prefixes     = ["10.76.2.0/24"]
+
+  delegation {
+    name = "flexible-server"
+    service_delegation {
+      name    = "Microsoft.DBforPostgreSQL/flexibleServers"
+      actions = ["Microsoft.Network/virtualNetworks/subnets/join/action"]
+    }
+  }
+}
+
+resource "azurerm_private_dns_zone" "postgres" {
+  name                = "${local.prefix}.postgres.database.azure.com"
+  resource_group_name = azurerm_resource_group.app.name
+}
+
+resource "azurerm_private_dns_zone_virtual_network_link" "postgres" {
+  name                  = "app-vnet"
+  resource_group_name   = azurerm_resource_group.app.name
+  private_dns_zone_name = azurerm_private_dns_zone.postgres.name
+  virtual_network_id    = azurerm_virtual_network.app.id
+  registration_enabled  = false
+}
+=== END FILE ===
+=== FILE: database.tf ===
+resource "azurerm_postgresql_flexible_server" "app" {
+  name                              = "${local.prefix}-pg"
+  resource_group_name               = azurerm_resource_group.app.name
+  location                          = azurerm_resource_group.app.location
+  version                           = "16"
+  administrator_login               = "pgbootstrap"
+  administrator_password_wo         = var.admin_password
+  administrator_password_wo_version = var.admin_password_version
+  sku_name                          = "B_Standard_B1ms"
+  storage_mb                        = 32768
+  backup_retention_days             = 7
+  delegated_subnet_id               = azurerm_subnet.database.id
+  private_dns_zone_id               = azurerm_private_dns_zone.postgres.id
+  public_network_access_enabled     = false
+
+  depends_on = [azurerm_private_dns_zone_virtual_network_link.postgres]
+}
+
+resource "azurerm_postgresql_flexible_server_database" "app" {
+  name      = "appdb"
+  server_id = azurerm_postgresql_flexible_server.app.id
+  charset   = "UTF8"
+  collation = "en_US.utf8"
+}
+=== END FILE ===
+=== FILE: secrets.tf ===
+resource "azurerm_key_vault" "app" {
+  name                      = "${local.prefix}-kv"
+  resource_group_name       = azurerm_resource_group.app.name
+  location                  = azurerm_resource_group.app.location
+  tenant_id                 = data.azurerm_client_config.deployment.tenant_id
+  sku_name                  = "standard"
+  purge_protection_enabled  = true
+  soft_delete_retention_days = 90
+  rbac_authorization_enabled = true
+}
+
+resource "azurerm_role_assignment" "deployment_secret_writer" {
+  scope                = azurerm_key_vault.app.id
+  role_definition_name = "Key Vault Secrets Officer"
+  principal_id         = data.azurerm_client_config.deployment.object_id
+}
+
+resource "azurerm_key_vault_secret" "database_url" {
+  name             = "database-url"
+  key_vault_id     = azurerm_key_vault.app.id
+  value_wo         = "postgresql://webapp:${var.app_db_password}@${azurerm_postgresql_flexible_server.app.fqdn}:5432/${azurerm_postgresql_flexible_server_database.app.name}?sslmode=verify-full"
+  value_wo_version = var.app_db_password_version
+
+  depends_on = [azurerm_role_assignment.deployment_secret_writer]
+}
+
+resource "azurerm_role_assignment" "web_secret_reader" {
+  scope                = azurerm_key_vault.app.id
+  role_definition_name = "Key Vault Secrets User"
+  principal_id         = azurerm_user_assigned_identity.web.principal_id
+  principal_type       = "ServicePrincipal"
+}
+=== END FILE ===
+=== FILE: outputs.tf ===
+output "web_url" {
+  description = "Public HTTPS endpoint of the active application."
+  value       = "https://${azurerm_container_app.web.ingress[0].fqdn}"
+}
+
+output "database_host" {
+  description = "PostgreSQL hostname for administration from the private network."
+  value       = azurerm_postgresql_flexible_server.app.fqdn
+}
+
+output "database_name" {
+  value = azurerm_postgresql_flexible_server_database.app.name
+}
+=== END FILE ===
+=== FILE: dev.tfvars ===
+environment = "dev"
+=== END FILE ===
+=== FILE: uat.tfvars ===
+environment = "uat"
+=== END FILE ===
+=== FILE: prod.tfvars ===
+environment = "prod"
+=== END FILE ===
+=== FILE: .gitignore ===
+.terraform/
+*.tfstate
+*.tfstate.*
+*.tfplan
+crash*.log
+.env
+*.auto.tfvars
+*.auto.tfvars.json
+=== END FILE ===
+=== FILE: README.md ===
+# Flask service on Azure
+
+Each environment has one HTTPS Container App, one PostgreSQL database and one runtime secret: the PostgreSQL connection URI in Key Vault. Gunicorn serves `app:app` on port 8080. The app's dedicated user-assigned identity can read secrets in its application-specific vault. The database is reachable through the VNet and private DNS, not a public firewall exception. Flexible Server requires encrypted connections by default and retains backups for seven days.
+
+The digest includes the deployment command, a PostgreSQL driver and `schema.sql`, but not the contents of `app.py` or the schema. This configuration assumes a single database URI, exposed as `DATABASE_URL`; confirm the name against the application or set `database_url_env`. A schema file alone does not imply a separately deployed job. No worker, schedule, queue, object store, document store, model, standalone frontend, identity provider or application telemetry service is provisioned.
+
+## Validate without credentials
+
+With Terraform 1.17.2 and the specified provider available:
+
+```sh
+terraform init -backend=false
+terraform validate
+```
+
+## Deployment handoff
+
+1. Use a pre-existing private Azure Blob state container. Replace the placeholders in `backend.tf`, authenticate with Microsoft Entra ID, and set `ARM_SUBSCRIPTION_ID`. The deployment principal needs state-container data access, permission to create the listed resources, and permission to assign the two vault-scoped roles. Initialize a separate backend key per environment, for example `terraform init -reconfigure -backend-config="key=dev/app.tfstate"`. Pair that key with `-var-file=dev.tfvars`; use matching pairs for UAT and production.
+2. Supply `TF_VAR_namespace` with a prefix that makes the vault and server names globally unique. Set `TF_VAR_app_image` to a published image, preferably pinned by digest. The image must include the application, packages from `requirements.txt`, and the trusted Azure PostgreSQL root CA certificates configured for libpq (for example through `PGSSLROOTCERT`).
+3. Inject independent, randomly generated `TF_VAR_admin_password` and `TF_VAR_app_db_password` values through the deployment system's protected environment. The administrator password must meet Azure complexity rules. Neither password belongs in a variable file. Terraform passes ephemeral inputs to write-only provider arguments. Increment the corresponding password version when rotating it.
+4. **Bootstrap the database before serving requests.** In the first deployment, provision through `azurerm_key_vault_secret.database_url` first (a targeted bootstrap stage), then complete the full configuration after database setup. From an authorized client with private network routing and DNS, connect to `appdb` as `pgbootstrap` over verified TLS. Apply the application's `schema.sql`. Create a non-administrative login named `webapp`, set its password from the same protected app-password input using a secure password prompt, and grant it connect, schema usage and only the table and sequence privileges the application needs. Database roles and SQL schema are data-plane setup, not Azure resources managed by this repository. Never give the container the bootstrap credential.
+5. Finish the normal deployment and check `web_url`. New vault role assignments may need time to propagate before the secret can be written or read. On application-password rotation, coordinate the database role password update with the vault update and Container App secret refresh; the app references the versionless secret URI.
+=== END FILE ===

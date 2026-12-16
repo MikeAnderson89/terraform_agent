@@ -1,0 +1,10 @@
+# Guestbook on Google Cloud
+
+One internal, IAM-authenticated Cloud Run service runs the Flask image on port 8080. Its dedicated service account can read only the two application secrets. Direct VPC egress, a regional subnet and private services access connect it to a private PostgreSQL 16 instance with mandatory TLS, automated backups and deletion protection. Terraform creates the guestbook database and the SESSION_SECRET and DATABASE_URL secret containers, not their values.
+
+## Deploy
+
+1. Use separate projects for dev, uat and prod. Enable Compute, Service Networking, Cloud SQL Admin, IAM, Cloud Run and Secret Manager APIs. Publish the application image and replace the project and image examples in the corresponding tfvars file. Authenticate Terraform using Application Default Credentials.
+2. Initialize with `terraform init -backend-config=bucket=YOUR_STATE_BUCKET`. Use an existing access-restricted GCS bucket with versioning, uniform access and public access prevention. Select an environment-specific workspace (for example `terraform workspace new dev` on first use). Always match the workspace and tfvars file.
+3. For the first deployment, bootstrap dependencies with `terraform apply -var-file=dev.tfvars -target=google_sql_database.app -target=google_secret_manager_secret_iam_member.read`. From an authorized private administration path, configure a restricted PostgreSQL login, load the application's schema.sql into guestbook, and grant the login SELECT and INSERT on entries and usage on its ID sequence. Add enabled secret versions directly through Secret Manager: a random session signing key and a libpq connection URI for the login and private database endpoint with TLS required. Keep credentials out of Terraform and shell history.
+4. Run `terraform apply -var-file=dev.tfvars` without targeting. Substitute uat or prod throughout for other environments. Test /healthz from a permitted internal source with an identity authorized to invoke the service. No public invoker grant is created.

@@ -1,0 +1,15 @@
+{
+  "requirements": [
+    {
+      "capability": "container_runtime",
+      "count": 1,
+      "evidence": "index.js starts one HTTP server with app.listen(process.env.PORT || 8080, \"0.0.0.0\")."
+    },
+    {
+      "capability": "key_value_store",
+      "count": 1,
+      "evidence": "index.js creates one database client. The /notes handlers use db.list and db.get to read notes, db.set to store them, and db.delete to remove them."
+    }
+  ],
+  "notes": "README.md says \u201cRun it with `npm start`.\u201d The command was not executed."
+}

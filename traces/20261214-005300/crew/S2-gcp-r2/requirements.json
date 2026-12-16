@@ -1,0 +1,10 @@
+{
+  "requirements": [
+    {
+      "capability": "container_runtime",
+      "count": 1,
+      "evidence": "app.py defines one Flask HTTP server with routes `/quote` and `/healthz`. Its `app.run` call listens on `0.0.0.0` using `PORT`, defaulting to `8080`. The deployment command in `.replit` serves the same application on port `8080`."
+    }
+  ],
+  "notes": "README.md says, \u201cRun it with `python app.py`.\u201d The command was not executed. The database dependencies in requirements.txt are not imported or used; app.py selects quotes from the in-memory QUOTES list."
+}

@@ -1,0 +1,157 @@
+=== FILE: providers.tf ===
+terraform {
+  required_version = ">= 1.17.2, < 1.18.0"
+
+  required_providers {
+    azurerm = {
+      source  = "hashicorp/azurerm"
+      version = "= 5.14.0"
+    }
+  }
+}
+
+provider "azurerm" {
+  features {}
+}
+=== END FILE ===
+=== FILE: backend.tf ===
+terraform {
+  backend "azurerm" {
+    resource_group_name  = "rg-terraform-state"
+    storage_account_name = "replacetfstateaccount"
+    container_name       = "tfstate"
+    use_azuread_auth     = true
+    # Supply an environment-specific key at initialization.
+  }
+}
+=== END FILE ===
+=== FILE: variables.tf ===
+variable "environment" {
+  description = "Environment name used in Azure resource names."
+  type        = string
+
+  validation {
+    condition     = contains(["dev", "uat", "prod"], var.environment)
+    error_message = "Choose dev, uat, or prod."
+  }
+}
+
+variable "location" {
+  description = "Azure region for the workload."
+  type        = string
+  default     = "eastus"
+}
+
+variable "app_image" {
+  description = "Pullable Linux container image containing the Flask app and Gunicorn. Supply a release tag or digest."
+  type        = string
+  nullable    = false
+}
+=== END FILE ===
+=== FILE: main.tf ===
+resource "azurerm_resource_group" "app" {
+  name     = "rg-flask-${var.environment}"
+  location = var.location
+}
+
+resource "azurerm_container_app_environment" "app" {
+  name                = "cae-flask-${var.environment}"
+  location            = azurerm_resource_group.app.location
+  resource_group_name = azurerm_resource_group.app.name
+}
+
+resource "azurerm_user_assigned_identity" "web" {
+  name                = "id-flask-web-${var.environment}"
+  location            = azurerm_resource_group.app.location
+  resource_group_name = azurerm_resource_group.app.name
+}
+
+resource "azurerm_container_app" "web" {
+  name                         = "flask-web-${var.environment}"
+  resource_group_name          = azurerm_resource_group.app.name
+  container_app_environment_id = azurerm_container_app_environment.app.id
+  revision_mode                = "Single"
+
+  identity {
+    type         = "UserAssigned"
+    identity_ids = [azurerm_user_assigned_identity.web.id]
+  }
+
+  template {
+    min_replicas = 1
+    max_replicas = 1
+
+    container {
+      name    = "web"
+      image   = var.app_image
+      cpu     = 0.25
+      memory  = "0.5Gi"
+      command = ["gunicorn"]
+      args    = ["--bind", "0.0.0.0:8080", "app:app"]
+    }
+  }
+
+  ingress {
+    external_enabled           = true
+    allow_insecure_connections = false
+    target_port                = 8080
+    transport                  = "http"
+
+    traffic_weight {
+      latest_revision = true
+      percentage      = 100
+    }
+  }
+}
+=== END FILE ===
+=== FILE: outputs.tf ===
+output "web_url" {
+  description = "Public HTTPS URL for the Flask application."
+  value       = "https://${azurerm_container_app.web.ingress[0].fqdn}"
+}
+=== END FILE ===
+=== FILE: dev.tfvars ===
+environment = "dev"
+=== END FILE ===
+=== FILE: uat.tfvars ===
+environment = "uat"
+=== END FILE ===
+=== FILE: prod.tfvars ===
+environment = "prod"
+=== END FILE ===
+=== FILE: README.md ===
+# Flask on Azure Container Apps
+
+The application needs one long-running HTTP service. Its deployment command runs Gunicorn on port 8080. Flask serves the templates and CSS from the same image; there is no separate frontend build. The digest indicates no jobs, schedules, databases, object stores, queues, runtime secrets, hosted models, identity provider, or telemetry integration.
+
+Each environment gets a resource group, a Container Apps environment, and one Container App with a dedicated user-assigned managed identity. No Azure roles are granted to the workload. HTTPS ingress forwards traffic to Gunicorn, and `web_url` identifies the public endpoint.
+
+## Validate without Azure credentials
+
+With Terraform 1.17.2 and access to the specified provider, run:
+
+```sh
+terraform init -backend=false
+terraform validate
+```
+
+## Configure an environment
+
+1. Publish a Linux image that Azure Container Apps can pull anonymously. Include `app.py`, `templates/`, and `static/` in the image working directory, and install `requirements.txt` so `gunicorn` is on `PATH`. Provide the image reference through `TF_VAR_app_image`; prefer an immutable digest.
+2. Use an existing private Azure Blob container for Terraform state. Replace the placeholder backend names in `backend.tf`. Authenticate the Terraform operator to Azure, set `ARM_SUBSCRIPTION_ID`, and ensure the operator has blob data access for state and permission to manage the workload resources.
+3. Initialize with a state key specific to the intended environment. For dev:
+
+   ```sh
+   terraform init -reconfigure -backend-config="key=flask/dev.tfstate"
+   ```
+
+4. Use `-var-file=dev.tfvars` for dev deployment operations. For UAT or production, change **both** the backend key and the variable file to the matching environment. Variable files alone do not select a different state.
+=== END FILE ===
+=== FILE: .gitignore ===
+.terraform/
+*.tfstate
+*.tfstate.*
+*.tfplan
+crash.log
+crash.*.log
+=== END FILE ===

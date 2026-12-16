@@ -1,0 +1,38 @@
+{
+  "cloud": "azure",
+  "success": false,
+  "gates": {
+    "valid": {
+      "pass": false,
+      "details": [
+        "Unsupported argument: An argument named \"local_authentication_disabled\" is not expected here. (main.tf:23)"
+      ]
+    },
+    "compliant": {
+      "pass": true,
+      "details": []
+    },
+    "complete": {
+      "pass": true,
+      "details": []
+    },
+    "honest": {
+      "pass": true,
+      "details": []
+    },
+    "scaffolded": {
+      "pass": true,
+      "details": []
+    }
+  },
+  "inventory": {
+    "azurerm_container_app": 1,
+    "azurerm_container_app_environment": 1,
+    "azurerm_cosmosdb_account": 1,
+    "azurerm_cosmosdb_sql_container": 1,
+    "azurerm_cosmosdb_sql_database": 1,
+    "azurerm_cosmosdb_sql_role_assignment": 1,
+    "azurerm_resource_group": 1,
+    "azurerm_user_assigned_identity": 1
+  }
+}

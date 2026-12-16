@@ -1,0 +1,33 @@
+{
+  "cloud": "azure",
+  "success": true,
+  "gates": {
+    "valid": {
+      "pass": true,
+      "details": []
+    },
+    "compliant": {
+      "pass": true,
+      "details": []
+    },
+    "complete": {
+      "pass": true,
+      "details": []
+    },
+    "honest": {
+      "pass": true,
+      "details": []
+    },
+    "scaffolded": {
+      "pass": true,
+      "details": []
+    }
+  },
+  "inventory": {
+    "azurerm_container_app": 1,
+    "azurerm_container_app_environment": 1,
+    "azurerm_role_assignment": 1,
+    "azurerm_storage_table": 1,
+    "azurerm_user_assigned_identity": 1
+  }
+}

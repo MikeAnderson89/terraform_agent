@@ -1,0 +1,143 @@
+=== FILE: providers.tf ===
+terraform {
+  required_version = ">= 1.17.2, < 1.18.0"
+
+  required_providers {
+    google = {
+      source  = "hashicorp/google"
+      version = "= 8.10.0"
+    }
+  }
+}
+
+provider "google" {
+  project = var.project_id
+  region  = var.region
+}
+=== END FILE ===
+
+=== FILE: backend.tf ===
+terraform {
+  backend "gcs" {
+    bucket = "replace-with-existing-terraform-state-bucket"
+    prefix = "flask-web"
+  }
+}
+=== END FILE ===
+
+=== FILE: variables.tf ===
+variable "project_id" {
+  description = "Google Cloud project in which to deploy the service."
+  type        = string
+}
+
+variable "region" {
+  description = "Cloud Run deployment region."
+  type        = string
+  default     = "us-central1"
+}
+
+variable "environment" {
+  description = "Environment suffix for the service and its runtime identity."
+  type        = string
+
+  validation {
+    condition     = contains(["dev", "uat", "prod"], var.environment)
+    error_message = "Choose dev, uat, or prod."
+  }
+}
+
+variable "image" {
+  description = "Published container image containing the Flask application and Gunicorn."
+  type        = string
+}
+=== END FILE ===
+
+=== FILE: main.tf ===
+resource "google_service_account" "web" {
+  account_id   = "flask-web-${var.environment}"
+  display_name = "Flask web runtime (${var.environment})"
+}
+
+resource "google_cloud_run_v2_service" "web" {
+  name     = "flask-web-${var.environment}"
+  location = var.region
+  ingress  = "INGRESS_TRAFFIC_ALL"
+
+  template {
+    service_account = google_service_account.web.email
+
+    containers {
+      image   = var.image
+      command = ["gunicorn"]
+      args    = ["--bind", "0.0.0.0:8080", "app:app"]
+
+      ports {
+        container_port = 8080
+      }
+    }
+  }
+}
+=== END FILE ===
+
+=== FILE: outputs.tf ===
+output "service_url" {
+  description = "HTTPS endpoint for authorized Cloud Run callers."
+  value       = google_cloud_run_v2_service.web.uri
+}
+
+output "runtime_service_account" {
+  description = "Email of the dedicated web service identity."
+  value       = google_service_account.web.email
+}
+=== END FILE ===
+
+=== FILE: dev.tfvars ===
+project_id  = "example-flask-dev"
+environment = "dev"
+image       = "us-central1-docker.pkg.dev/example-flask-dev/apps/flask-web:dev"
+=== END FILE ===
+
+=== FILE: uat.tfvars ===
+project_id  = "example-flask-uat"
+environment = "uat"
+image       = "us-central1-docker.pkg.dev/example-flask-uat/apps/flask-web:uat"
+=== END FILE ===
+
+=== FILE: prod.tfvars ===
+project_id  = "example-flask-prod"
+environment = "prod"
+image       = "us-central1-docker.pkg.dev/example-flask-prod/apps/flask-web:prod"
+=== END FILE ===
+
+=== FILE: README.md ===
+# Flask web service on Google Cloud
+
+This configuration creates one Cloud Run service and one dedicated, keyless runtime service account per deployment. Gunicorn serves `app:app` on port 8080. Flask serves the templates and CSS from the same container, so there is no separate frontend deployment. The digest indicates no other workload or managed application dependency, including no runtime secrets or hosted models.
+
+The HTTPS endpoint accepts external network traffic, but Cloud Run still checks invoker IAM permissions. The configuration grants neither anonymous access nor project roles to the runtime account.
+
+## Setup
+
+1. Select an existing billing-enabled Google Cloud project with the IAM and Cloud Run APIs enabled. Supply Application Default Credentials for a deployer authorized to manage the service and its account, act as that account, and access the remote state.
+2. Publish a Linux container image accessible to Cloud Run. Install `requirements.txt`, include `app.py`, `templates/`, and `static/`, and set the working directory so Gunicorn can import `app`. Replace the example project ID and image in the chosen environment's tfvars file. Prefer an image digest for reproducible releases.
+3. Use an existing private GCS state bucket with uniform bucket-level access and public access prevention. Keep each environment's state separate. For example, from a dedicated dev checkout, initialize with the real bucket name and a dev-specific prefix:
+
+   ```sh
+   terraform init -backend-config="bucket=YOUR_STATE_BUCKET" -backend-config="prefix=flask-web/dev"
+   terraform validate
+   ```
+
+4. For deployment, use the matching `-var-file=dev.tfvars` in your Terraform deployment workflow. For UAT and production, use separate checkouts or working directories, replacing `dev` in both the state prefix and the variable filename. Selecting a tfvars file alone does not isolate state.
+
+After deployment, `terraform output -raw service_url` returns the endpoint. To test it, use an identity with `run.routes.invoke` and send a Google-signed identity token whose audience is the service URL.
+=== END FILE ===
+
+=== FILE: .gitignore ===
+.terraform/
+*.tfstate
+*.tfstate.*
+*.tfplan
+crash.log
+crash.*.log
+=== END FILE ===

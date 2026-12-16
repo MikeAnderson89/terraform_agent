@@ -1,8 +1,12 @@
 # Repo Specific
 .certs/
 corpus/real/
-traces/
+traces/*
+!traces/20261214-005300/
+!traces/20261214-040541/
 out/
+!traces/20261214-005300/**/out/
+!traces/20261214-040541/**/out/
 
 # Basic
 .idea/

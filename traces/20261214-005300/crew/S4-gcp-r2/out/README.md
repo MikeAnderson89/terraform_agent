@@ -1,0 +1,11 @@
+# Guestbook on Google Cloud
+
+One internal, IAM-authenticated Cloud Run service runs the guestbook on port 8080. Its dedicated runtime account can read the two application secrets, and Direct VPC egress connects it to one private PostgreSQL instance and application database. SQL requires TLS, enables backups, and protects against deletion. Terraform manages secret containers, not payloads.
+
+## Deployment
+
+1. Use a separate project and state prefix for each environment. Edit the example tfvars for your project and published application image (Gunicorn serving `app:app` on port 8080). Enable Cloud Run, Compute, Service Networking, Cloud SQL Admin, IAM and Secret Manager APIs. Provide the configured VPC with private services access for SQL and a regional /26 or larger subnet for Cloud Run. Allow the subnet to reach the SQL private address on TCP 5432. Grant the deployer and Google service agents the permissions required to deploy and pull the image.
+2. Authenticate using Application Default Credentials. With a pre-existing private, versioned GCS state bucket, initialize a fresh working directory per environment, e.g. `terraform init -backend-config='bucket=YOUR_STATE_BUCKET' -backend-config='prefix=guestbook/dev'`. Run `terraform validate`.
+3. For first deployment only, bootstrap prerequisites with `terraform apply -var-file=dev.tfvars -target=google_sql_database.guestbook -target=google_secret_manager_secret_iam_member.read`. From a trusted private database administration client, provision database credentials outside Terraform, load the application's `schema.sql`, and grant the runtime DB user only the required table and sequence access.
+4. Using Secret Manager outside Terraform, add enabled versions for `SESSION_SECRET` (strong random signing key) and `DATABASE_URL` (libpq URI for that user, private host and guestbook database, requiring TLS via `sslmode=require` or stronger verification with a trusted CA). Never pass secret values as Terraform inputs.
+5. Deploy the full configuration with `terraform apply -var-file=dev.tfvars`. Use the matching prefix and tfvars for UAT or production. Grant only approved callers the service-level Run Invoker role; invoke from an internal source using an ID token for the service URI. After rotating secrets, roll out a new revision to refresh environment variables on all instances.

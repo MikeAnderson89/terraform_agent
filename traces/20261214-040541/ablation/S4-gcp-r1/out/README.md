@@ -1,0 +1,11 @@
+# Guestbook on Google Cloud
+
+One internal, IAM-authenticated Cloud Run service runs the Flask image under a dedicated service account. It reaches the backed-up, deletion-protected PostgreSQL instance and guestbook database through direct VPC egress and private services access. Only encrypted database connections are accepted. The runtime identity has read access to the two application secrets, not project-wide access.
+
+## Deploy an environment
+
+1. Use a different billed project for each environment. Enable Compute Engine, IAM, Service Networking, Cloud SQL Admin, Cloud Run and Secret Manager APIs. Publish the application image to an accessible registry and update the chosen tfvars file with the real project and image (prefer a digest).
+2. Authenticate Terraform with Application Default Credentials. Initialize with an existing private GCS state bucket and an environment-specific prefix, for example `terraform init -reconfigure -backend-config=bucket=YOUR_BUCKET -backend-config=prefix=guestbook/dev`. Always pair that prefix with `dev.tfvars`; substitute uat or prod in both places for other environments.
+3. For first deployment only, bootstrap dependencies with `terraform apply -var-file=dev.tfvars -target=google_secret_manager_secret.app -target=google_sql_database.app`. From an authorized private-network admin client, configure a database login outside Terraform and initialize the guestbook database with the application's schema.sql. Grant the application login CONNECT, schema USAGE, SELECT and INSERT on entries, and USAGE on its ID sequence.
+4. Using a secure channel outside Terraform, add version 1 to each secret: a strong random session signing key to SESSION_SECRET and the application login's PostgreSQL connection URI to DATABASE_URL. Use the instance's private address, the guestbook database, and TLS (at least sslmode=require). Do not pass values through tfvars, source control or shell history.
+5. Run `terraform apply -var-file=dev.tfvars` without targets. For rotation, add secret versions and update the pinned version in service.tf before redeploying. To call the service, use an authorized internal caller with Cloud Run Invoker and an ID token for the service URI. No caller access is granted here.

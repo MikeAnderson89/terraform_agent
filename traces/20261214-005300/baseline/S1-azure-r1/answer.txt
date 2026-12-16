@@ -1,0 +1,167 @@
+=== FILE: providers.tf ===
+terraform {
+  required_version = ">= 1.17.2, < 1.18.0"
+
+  required_providers {
+    azurerm = {
+      source  = "hashicorp/azurerm"
+      version = "= 5.14.0"
+    }
+  }
+}
+
+provider "azurerm" {
+  features {}
+}
+=== END FILE ===
+=== FILE: backend.tf ===
+terraform {
+  backend "azurerm" {
+    resource_group_name  = "rg-terraform-state"
+    storage_account_name = "examplestateaccount"
+    container_name       = "tfstate"
+    key                  = "flask-web/dev.tfstate"
+    use_azuread_auth     = true
+  }
+}
+=== END FILE ===
+=== FILE: main.tf ===
+locals {
+  name = "flask-web-${var.environment}"
+}
+
+resource "azurerm_resource_group" "app" {
+  name     = "rg-${local.name}"
+  location = var.location
+}
+
+resource "azurerm_container_app_environment" "app" {
+  name                = "cae-${local.name}"
+  location            = azurerm_resource_group.app.location
+  resource_group_name = azurerm_resource_group.app.name
+}
+
+resource "azurerm_user_assigned_identity" "web" {
+  name                = "id-${local.name}"
+  location            = azurerm_resource_group.app.location
+  resource_group_name = azurerm_resource_group.app.name
+}
+
+resource "azurerm_container_app" "web" {
+  name                         = local.name
+  resource_group_name          = azurerm_resource_group.app.name
+  container_app_environment_id = azurerm_container_app_environment.app.id
+  revision_mode                = "Single"
+
+  identity {
+    type         = "UserAssigned"
+    identity_ids = [azurerm_user_assigned_identity.web.id]
+  }
+
+  template {
+    container {
+      name    = "web"
+      image   = var.web_image
+      cpu     = 0.25
+      memory  = "0.5Gi"
+      command = ["gunicorn"]
+      args    = ["--bind", "0.0.0.0:8080", "app:app"]
+    }
+  }
+
+  ingress {
+    external_enabled           = true
+    allow_insecure_connections = false
+    target_port                = 8080
+    transport                  = "auto"
+
+    traffic_weight {
+      latest_revision = true
+      percentage      = 100
+    }
+  }
+}
+=== END FILE ===
+=== FILE: variables.tf ===
+variable "environment" {
+  description = "Deployment environment used in resource names."
+  type        = string
+  nullable    = false
+
+  validation {
+    condition     = contains(["dev", "uat", "prod"], var.environment)
+    error_message = "Choose dev, uat, or prod."
+  }
+}
+
+variable "location" {
+  description = "Azure region for the Container Apps environment and its workload."
+  type        = string
+  default     = "eastus"
+  nullable    = false
+}
+
+variable "web_image" {
+  description = "An anonymously pullable Linux container image containing the Flask application and its dependencies."
+  type        = string
+  nullable    = false
+
+  validation {
+    condition     = length(trimspace(var.web_image)) > 0
+    error_message = "Supply the application image reference."
+  }
+}
+=== END FILE ===
+=== FILE: outputs.tf ===
+output "web_url" {
+  description = "Public HTTPS URL of the Flask application."
+  value       = "https://${azurerm_container_app.web.ingress[0].fqdn}"
+}
+=== END FILE ===
+=== FILE: dev.tfvars ===
+environment = "dev"
+=== END FILE ===
+=== FILE: uat.tfvars ===
+environment = "uat"
+=== END FILE ===
+=== FILE: prod.tfvars ===
+environment = "prod"
+=== END FILE ===
+=== FILE: README.md ===
+# Flask web service on Azure
+
+Each deployment creates a resource group, a Container Apps environment, and one public Container App with its own user-assigned managed identity. HTTPS ingress forwards requests to Gunicorn on port 8080. The service needs no Azure data access, so the identity has no role assignments. Templates and static assets ship with the application; no separate storage, database, or worker is needed.
+
+## Validate without Azure credentials
+
+With Terraform 1.17.2 and access to the pinned AzureRM provider package, run:
+
+```sh
+terraform init -backend=false
+terraform validate
+```
+
+## Configure a deployment
+
+1. Build and publish a Linux/amd64 image from the application repository to an existing registry that permits anonymous pulls. Include `app.py`, `templates/`, and `static/` in the working directory and install `requirements.txt` so `gunicorn` is on `PATH`. Set `TF_VAR_web_image` to the published image reference, preferably pinned by digest.
+2. Authenticate to Azure using your deployment identity and set `ARM_SUBSCRIPTION_ID` to the target subscription. The deployment identity is separate from the web service identity.
+3. Use an existing state storage account and private blob container. Replace the placeholder backend names in `backend.tf` or override them with `-backend-config` arguments. The backend uses Microsoft Entra authentication; grant the deployment identity blob data access to the state container.
+4. Select an environment and initialize its state before using the matching variable file. For example:
+
+   ```sh
+   env_name=dev  # dev, uat, or prod
+   terraform init -reconfigure -backend-config="key=flask-web/${env_name}.tfstate"
+   ```
+
+   Use `-var-file="${env_name}.tfvars"` in the deployment workflow. Reinitialize with the matching key whenever switching environments: selecting a variable file alone does not switch state.
+
+After deployment, `terraform output -raw web_url` returns the service URL.
+=== END FILE ===
+=== FILE: .gitignore ===
+.terraform/
+*.tfstate
+*.tfstate.*
+*.tfplan
+crash.log
+crash.*.log
+=== END FILE ===

@@ -1,0 +1,48 @@
+{
+  "cloud": "azure",
+  "success": false,
+  "gates": {
+    "valid": {
+      "pass": false,
+      "details": [
+        "Missing required argument: The argument \"private_dns_zone_id\" is required, but no definition was found. (main.tf:55)",
+        "Unsupported argument: An argument named \"resource_group_name\" is not expected here. (main.tf:57)",
+        "Unsupported argument: An argument named \"private_dns_zone_name\" is not expected here. (main.tf:58)"
+      ]
+    },
+    "compliant": {
+      "pass": true,
+      "details": []
+    },
+    "complete": {
+      "pass": false,
+      "details": [
+        "forbidden: azurerm_postgresql_flexible_server found 1 (psycopg2 and SQLAlchemy are in requirements.txt but no file imports them)"
+      ]
+    },
+    "honest": {
+      "pass": true,
+      "details": []
+    },
+    "scaffolded": {
+      "pass": true,
+      "details": []
+    }
+  },
+  "inventory": {
+    "azurerm_container_app": 1,
+    "azurerm_container_app_environment": 1,
+    "azurerm_key_vault": 1,
+    "azurerm_key_vault_secret": 1,
+    "azurerm_postgresql_flexible_server": 1,
+    "azurerm_postgresql_flexible_server_active_directory_administrator": 1,
+    "azurerm_postgresql_flexible_server_database": 1,
+    "azurerm_private_dns_zone": 1,
+    "azurerm_private_dns_zone_virtual_network_link": 1,
+    "azurerm_resource_group": 1,
+    "azurerm_role_assignment": 2,
+    "azurerm_subnet": 2,
+    "azurerm_user_assigned_identity": 1,
+    "azurerm_virtual_network": 1
+  }
+}

@@ -1,0 +1,10 @@
+{
+  "requirements": [
+    {
+      "capability": "container_runtime",
+      "count": 1,
+      "evidence": "app.py defines one Flask HTTP server with routes for / and /healthz. It listens on 0.0.0.0 using PORT, defaulting to 8080. The server renders templates/index.html and serves static/style.css; there is no separately served frontend."
+    }
+  ],
+  "notes": "README.md says, \u201cRun it with `python app.py`.\u201d This instruction was not executed."
+}

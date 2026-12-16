@@ -1,0 +1,5 @@
+environment = "dev"
+project_id  = "example-guestbook-dev"
+network     = "app-vpc"
+subnetwork  = "run-subnet"
+image       = "us-central1-docker.pkg.dev/example-guestbook-dev/apps/guestbook:v1"

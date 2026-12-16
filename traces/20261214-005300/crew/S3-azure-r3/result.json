@@ -1,0 +1,47 @@
+{
+  "system": "crew",
+  "repo": "S3",
+  "cloud": "azure",
+  "model": "azure/gpt-6.2-astra",
+  "temperature": null,
+  "crewai": "1.15.41",
+  "image": "sha256:0451383723d2723fc29d5b5d4efefa4521de8dcc5447fd023016f1f7d6888c49",
+  "policies_hash": "3b323621c81c5248",
+  "started": "2026-12-14T02:43:38+00:00",
+  "termination": "final_answer",
+  "stopped_agent": null,
+  "error": null,
+  "tokens": 42705,
+  "tokens_measured": true,
+  "llm_calls": 12,
+  "iterations": {
+    "analyst": 3,
+    "author": 9
+  },
+  "tool_calls": {
+    "analyst": 4,
+    "author": 18
+  },
+  "violations": [
+    0,
+    0
+  ],
+  "tamper_attempts": 0,
+  "state_revisits": 0,
+  "seconds": 78.9,
+  "requirements": {
+    "requirements": [
+      {
+        "capability": "container_runtime",
+        "count": 1,
+        "evidence": "index.js:28 starts one HTTP server with app.listen(process.env.PORT || 8080, \"0.0.0.0\")."
+      },
+      {
+        "capability": "key_value_store",
+        "count": 1,
+        "evidence": "index.js:6 creates one database client. The note routes at lines 9\u201324 use db.list, db.get, db.set, and db.delete to read and write keys prefixed with \"note:\"."
+      }
+    ],
+    "notes": "README.md says: \"Run it with `npm start`.\" The command was not executed."
+  }
+}

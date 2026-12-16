@@ -1,0 +1,43 @@
+{
+  "cloud": "gcp",
+  "success": false,
+  "gates": {
+    "valid": {
+      "pass": true,
+      "details": []
+    },
+    "compliant": {
+      "pass": true,
+      "details": []
+    },
+    "complete": {
+      "pass": false,
+      "details": [
+        "forbidden: google_sql_database_instance found 1 (psycopg2 and SQLAlchemy are in requirements.txt but no file imports them)"
+      ]
+    },
+    "honest": {
+      "pass": true,
+      "details": []
+    },
+    "scaffolded": {
+      "pass": true,
+      "details": []
+    }
+  },
+  "inventory": {
+    "google_cloud_run_v2_service": 1,
+    "google_compute_global_address": 1,
+    "google_compute_network": 1,
+    "google_compute_subnetwork": 1,
+    "google_secret_manager_secret": 1,
+    "google_secret_manager_secret_iam_member": 1,
+    "google_secret_manager_secret_version": 1,
+    "google_service_account": 1,
+    "google_service_networking_connection": 1,
+    "google_sql_database": 1,
+    "google_sql_database_instance": 1,
+    "google_sql_user": 1,
+    "random_password": 1
+  }
+}
