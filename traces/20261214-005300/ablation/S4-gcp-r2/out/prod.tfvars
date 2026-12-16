@@ -1,0 +1,5 @@
+project_id          = "example-guestbook-prod"
+image               = "us-central1-docker.pkg.dev/example-guestbook-prod/apps/guestbook:v1"
+network             = "app-vpc"
+subnet              = "app-central"
+database_url_secret = "guestbook-database-url"

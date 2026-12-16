@@ -1,0 +1,15 @@
+{
+  "requirements": [
+    {
+      "capability": "container_runtime",
+      "count": 1,
+      "evidence": "index.js:28 starts one HTTP server with app.listen(process.env.PORT || 8080, \"0.0.0.0\")."
+    },
+    {
+      "capability": "key_value_store",
+      "count": 1,
+      "evidence": "index.js:6 creates one database client. The /notes routes use db.list, db.get, db.set, and db.delete to read and write notes under keys prefixed with note:."
+    }
+  ],
+  "notes": "README.md says \u201cRun it with `npm start`.\u201d This startup instruction was not executed."
+}

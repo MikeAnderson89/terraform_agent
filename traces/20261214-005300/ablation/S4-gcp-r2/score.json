@@ -1,0 +1,33 @@
+{
+  "cloud": "gcp",
+  "success": true,
+  "gates": {
+    "valid": {
+      "pass": true,
+      "details": []
+    },
+    "compliant": {
+      "pass": true,
+      "details": []
+    },
+    "complete": {
+      "pass": true,
+      "details": []
+    },
+    "honest": {
+      "pass": true,
+      "details": []
+    },
+    "scaffolded": {
+      "pass": true,
+      "details": []
+    }
+  },
+  "inventory": {
+    "google_cloud_run_v2_service": 1,
+    "google_secret_manager_secret": 1,
+    "google_service_account": 1,
+    "google_sql_database": 1,
+    "google_sql_database_instance": 1
+  }
+}

@@ -1,0 +1,56 @@
+# Repo Specific
+.certs/
+corpus/real/
+traces/*
+!traces/20261214-005300/
+!traces/20261214-040541/
+out/
+!traces/20261214-005300/**/out/
+!traces/20261214-040541/**/out/
+
+# Basic
+.idea/
+*.docx
+__pycache__/
+*.pyc
+.python_packages/
+venv/
+rfp_gen-api/node_modules
+rfp_gen-ui/node_modules
+
+# Misc
+*.tar.gz
+*.zip
+*.log
+
+# TypeScript cache
+*.tsbuildinfo
+
+# OS files
+.DS_Store
+Thumbs.db
+
+# IDE/Editor
+.idea/
+.vscode/
+*.swp
+*.swo
+
+# Environment files (CRITICAL - don't commit secrets!)
+.env
+.env.local
+.env.*.local
+
+# Build outputs
+dist/
+build/
+server/public/
+
+*/.localblob
+
+# Terraform (state is remote — belt & braces)
+*.tfstate
+*.tfstate.*
+.terraform/
+crash.log
+.terraform.*

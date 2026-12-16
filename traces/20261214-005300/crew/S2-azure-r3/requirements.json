@@ -1,0 +1,10 @@
+{
+  "requirements": [
+    {
+      "capability": "container_runtime",
+      "count": 1,
+      "evidence": "app.py defines one Flask HTTP server with /quote and /healthz routes. .replit deploys that same application with Gunicorn bound to 0.0.0.0:8080."
+    }
+  ],
+  "notes": "README.md says \u201cRun it with `python app.py`.\u201d This instruction was not executed. app.py serves quotes from an in-memory list and does not import or use the database dependencies listed in requirements.txt."
+}

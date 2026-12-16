@@ -1,0 +1,5 @@
+run = "npm start"
+entrypoint = "index.js"
+
+[deployment]
+run = ["node", "index.js"]

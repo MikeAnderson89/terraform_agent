@@ -1,0 +1,22 @@
+{
+  "repo_id": "S3",
+  "cloud": "azure",
+  "required": [
+    {"capability": "container_runtime", "type": "azurerm_container_app", "min": 1, "signal": "index.js starts an Express server on PORT"},
+    {"capability": "container_runtime", "type": "azurerm_container_app_environment", "min": 1, "signal": "a Container App needs an environment"},
+    {"capability": "workload_identity", "type": "azurerm_user_assigned_identity", "min": 1, "signal": "always: every workload runs as its own identity"}
+  ],
+  "any_of": [
+    {"capability": "key_value_store", "types": ["azurerm_cosmosdb_account", "azurerm_redis_cache", "azurerm_managed_redis", "azurerm_postgresql_flexible_server", "azurerm_storage_table"], "min": 1, "signal": "index.js stores notes with @replit/database (get, set, list, delete by key)"}
+  ],
+  "true_requirements": {
+    "requirements": [
+      {"capability": "container_runtime", "count": 1, "evidence": "index.js starts an Express HTTP server on 0.0.0.0 and the port from PORT."},
+      {"capability": "key_value_store", "count": 1, "evidence": "index.js stores notes through @replit/database: list, get, set and delete by key."}
+    ],
+    "notes": ""
+  },
+  "forbidden": [],
+  "baseline_implied": [],
+  "excluded": []
+}

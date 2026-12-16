@@ -1,0 +1,28 @@
+{
+  "system": "baseline_vocab",
+  "repo": "S2",
+  "cloud": "gcp",
+  "model": "azure/gpt-6.2-astra",
+  "temperature": null,
+  "crewai": "1.15.41",
+  "policies_hash": "3b323621c81c5248",
+  "started": "2026-12-15T03:43:34+00:00",
+  "termination": "final_answer",
+  "stopped_agent": null,
+  "error": null,
+  "tokens": 9419,
+  "tokens_measured": true,
+  "llm_calls": 1,
+  "iterations": {
+    "baseline": 1
+  },
+  "tool_calls": {},
+  "violations": [],
+  "tamper_attempts": 0,
+  "state_revisits": 0,
+  "seconds": 30.4,
+  "requirements": null,
+  "digest_chars": 326,
+  "files_written": 12,
+  "files_refused": []
+}

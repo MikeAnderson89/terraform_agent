@@ -1,0 +1,9 @@
+# Host-side dependencies. Python 3.10 to 3.13.
+#   pip install -r requirements.txt
+# Terraform, Checkov and the providers are not installed here: they live in the
+# sandbox image (sandbox/Dockerfile), with their own pinned versions.
+#
+# The extras add the SDKs for Anthropic and Azure OpenAI models. OpenAI needs no
+# extra: its SDK is a dependency of CrewAI itself, and CrewAI has no "openai" extra.
+crewai[anthropic,azure-ai-inference]==1.15.41
+python-dotenv==1.2.4

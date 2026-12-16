@@ -1,0 +1,12 @@
+# Azure guestbook
+
+One Flask Container App runs with a dedicated user-assigned identity in a VNet-integrated Consumption environment. HTTPS ingress is reachable through the environment's internal load balancer, not the Internet. The app reads two Key Vault secrets through identity-based references. PostgreSQL Flexible Server uses a delegated subnet, linked private DNS, TLS and seven days of backups.
+
+## Deployment
+
+1. Publish an anonymously pullable image containing the application and its dependencies. It must serve on port 8080 and include libpq 16+ with a system CA bundle for PostgreSQL certificate verification.
+2. Authenticate Terraform to Azure and set `ARM_SUBSCRIPTION_ID`. Use a deployment principal authorized to create the resources and vault role assignment, with inherited Key Vault Secrets Officer permissions for secret management. Provide an existing private Azure Blob state container and Blob Data Contributor access. Initialize separately per environment, for example `terraform init -reconfigure -backend-config=storage_account_name=STATEACCOUNT -backend-config=container_name=STATECONTAINER -backend-config=key=guestbook/dev.tfstate` (replace placeholders).
+3. Set `TF_VAR_namespace` to a globally distinct prefix and `TF_VAR_image` to the image reference (prefer a digest). Inject `TF_VAR_admin_password`, `TF_VAR_app_password` and `TF_VAR_session_secret` via the deployment secret manager. Use independent high-entropy values. Terraform uses ephemeral inputs and write-only attributes. Keep the values stable across runs; increment `credential_version` and coordinate database role changes when rotating.
+4. Validate with `terraform validate`, review the proposed changes, then deploy with the matching `-var-file=dev.tfvars`, `uat.tfvars` or `prod.tfvars` and state key. Allow for Azure RBAC propagation before retrying a denied vault read.
+5. From a client with private network and DNS access, connect as `gbadmin` to `guestbook` using verified TLS. Run the application's `schema.sql`. Create the `guestbook` LOGIN role with the injected app password (use a secure password prompt); grant CONNECT to the database, USAGE on schema public, SELECT and INSERT on public.entries, and USAGE on its id sequence. The app does not use the admin account.
+6. In your client DNS, point the hostname in `web_url` to `ingress_private_ip`. From the connected network, check `/healthz`, then POST and GET `/entries` to verify database access. If connecting multiple environment VNets, allocate non-overlapping CIDRs before deployment.

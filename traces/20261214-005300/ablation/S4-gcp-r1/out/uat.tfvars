@@ -1,0 +1,5 @@
+environment = "uat"
+project_id  = "example-guestbook-uat"
+network     = "app-vpc"
+subnetwork  = "run-subnet"
+image       = "us-central1-docker.pkg.dev/example-guestbook-uat/apps/guestbook:v1"

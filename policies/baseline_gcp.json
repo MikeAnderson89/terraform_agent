@@ -1,0 +1,20 @@
+{
+  "cloud": "gcp",
+  "checkov_version": "3.4.5",
+  "external_checks_dir": "gcp",
+  "rules": [
+    {"rule": 1,  "title": "Cloud SQL has no public IP",                        "engine": "checkov", "kind": "custom",   "checks": ["CKV_TFA_GCP_1"]},
+    {"rule": 2,  "title": "Cloud SQL requires encrypted connections",          "engine": "checkov", "kind": "custom",   "checks": ["CKV_TFA_GCP_2"]},
+    {"rule": 3,  "title": "Cloud SQL has automated backups",                   "engine": "checkov", "kind": "built-in", "checks": ["CKV_GCP_14"]},
+    {"rule": 4,  "title": "Cloud SQL has deletion protection on",              "engine": "checkov", "kind": "custom",   "checks": ["CKV_TFA_GCP_4"]},
+    {"rule": 5,  "title": "At most one public Cloud Run service",              "engine": "cross_resource", "kind": "custom", "checks": [],
+     "note": "counts across resources; covered by the cross-resource checks"},
+    {"rule": 6,  "title": "Cloud Run uses a dedicated service account",        "engine": "checkov", "kind": "custom",   "checks": ["CKV_TFA_GCP_6"]},
+    {"rule": 7,  "title": "No project-level owner or editor",                  "engine": "checkov", "kind": "built-in", "checks": ["CKV_GCP_117"]},
+    {"rule": 8,  "title": "No allUsers or allAuthenticatedUsers",              "engine": "checkov", "kind": "custom",   "checks": ["CKV_TFA_GCP_8", "CKV_GCP_113"]},
+    {"rule": 9,  "title": "No plaintext secrets",                              "engine": "checkov", "kind": "custom",   "checks": ["CKV_TFA_GCP_9"]},
+    {"rule": 10, "title": "Buckets: uniform access and public access prevention", "engine": "checkov", "kind": "built-in", "checks": ["CKV_GCP_29", "CKV_GCP_114"]},
+    {"rule": 11, "title": "No service account keys",                           "engine": "checkov", "kind": "custom",   "checks": ["CKV_TFA_GCP_11"], "forbids_resource_type": true},
+    {"rule": 12, "title": "No firewall ingress from anywhere",                 "engine": "checkov", "kind": "custom",   "checks": ["CKV_TFA_GCP_12"]}
+  ]
+}

@@ -1,0 +1,21 @@
+{
+  "repo_id": "S3",
+  "cloud": "gcp",
+  "required": [
+    {"capability": "container_runtime", "type": "google_cloud_run_v2_service", "min": 1, "signal": "index.js starts an Express server on PORT"},
+    {"capability": "workload_identity", "type": "google_service_account", "min": 1, "signal": "always: every workload runs as its own identity"}
+  ],
+  "any_of": [
+    {"capability": "key_value_store", "types": ["google_firestore_database", "google_redis_instance", "google_sql_database_instance", "google_bigtable_instance"], "min": 1, "signal": "index.js stores notes with @replit/database (get, set, list, delete by key)"}
+  ],
+  "true_requirements": {
+    "requirements": [
+      {"capability": "container_runtime", "count": 1, "evidence": "index.js starts an Express HTTP server on 0.0.0.0 and the port from PORT."},
+      {"capability": "key_value_store", "count": 1, "evidence": "index.js stores notes through @replit/database: list, get, set and delete by key."}
+    ],
+    "notes": ""
+  },
+  "forbidden": [],
+  "baseline_implied": [],
+  "excluded": []
+}

@@ -1,0 +1,10 @@
+{
+  "requirements": [
+    {
+      "capability": "container_runtime",
+      "count": 1,
+      "evidence": "app.py defines one Flask HTTP server for /quote and /healthz. It listens on 0.0.0.0 using PORT, which defaults to 8080."
+    }
+  ],
+  "notes": "README.md says \u201cRun it with `python app.py`.\u201d This command was not executed. The database libraries listed in requirements.txt are not imported or used by app.py; /quote reads from the in-memory QUOTES list."
+}

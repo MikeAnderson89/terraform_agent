@@ -1,0 +1,254 @@
+=== FILE: providers.tf ===
+terraform {
+  required_version = ">= 1.17.2, < 2.0.0"
+
+  required_providers {
+    azurerm = {
+      source  = "hashicorp/azurerm"
+      version = "= 5.14.0"
+    }
+  }
+}
+
+provider "azurerm" {
+  features {}
+}
+=== END FILE ===
+
+=== FILE: backend.tf ===
+terraform {
+  backend "azurerm" {
+    resource_group_name  = "rg-terraform-state"
+    storage_account_name = "replacetfstateaccount"
+    container_name       = "tfstate"
+    use_azuread_auth     = true
+    # Supply the environment-specific key at initialization.
+  }
+}
+=== END FILE ===
+
+=== FILE: variables.tf ===
+variable "environment" {
+  type        = string
+  description = "Deployment environment."
+
+  validation {
+    condition     = contains(["dev", "uat", "prod"], var.environment)
+    error_message = "Choose dev, uat, or prod."
+  }
+}
+
+variable "location" {
+  type        = string
+  description = "Azure region for the API and its database."
+  default     = "eastus"
+}
+
+variable "image" {
+  type        = string
+  description = "An anonymously pullable image of the notes API with the Cosmos DB adapter. Prefer an immutable digest."
+}
+
+variable "port" {
+  type        = number
+  default     = 3000
+  description = "HTTP port on which the image listens."
+
+  validation {
+    condition     = var.port == floor(var.port) && var.port >= 1 && var.port <= 65535
+    error_message = "The port must be an integer from 1 to 65535."
+  }
+}
+=== END FILE ===
+
+=== FILE: main.tf ===
+locals {
+  name = "notes-${var.environment}"
+}
+
+resource "azurerm_resource_group" "notes" {
+  name     = "rg-${local.name}"
+  location = var.location
+}
+
+resource "azurerm_user_assigned_identity" "api" {
+  name                = "id-${local.name}-api"
+  location            = azurerm_resource_group.notes.location
+  resource_group_name = azurerm_resource_group.notes.name
+}
+
+resource "azurerm_cosmosdb_account" "notes" {
+  name                = "${local.name}-${substr(sha256(lower(azurerm_resource_group.notes.id)), 0, 16)}"
+  location            = azurerm_resource_group.notes.location
+  resource_group_name = azurerm_resource_group.notes.name
+  offer_type          = "Standard"
+  kind                = "GlobalDocumentDB"
+
+  capabilities {
+    name = "EnableServerless"
+  }
+
+  consistency_policy {
+    consistency_level = "Session"
+  }
+
+  geo_location {
+    location          = azurerm_resource_group.notes.location
+    failover_priority = 0
+  }
+}
+
+resource "azurerm_cosmosdb_sql_database" "notes" {
+  name                = "notes"
+  resource_group_name = azurerm_resource_group.notes.name
+  account_name        = azurerm_cosmosdb_account.notes.name
+}
+
+resource "azurerm_cosmosdb_sql_container" "notes" {
+  name                = "entries"
+  resource_group_name = azurerm_resource_group.notes.name
+  account_name        = azurerm_cosmosdb_account.notes.name
+  database_name       = azurerm_cosmosdb_sql_database.notes.name
+  partition_key_paths = ["/id"]
+}
+
+resource "azurerm_cosmosdb_sql_role_assignment" "api" {
+  resource_group_name = azurerm_resource_group.notes.name
+  account_name        = azurerm_cosmosdb_account.notes.name
+  principal_id        = azurerm_user_assigned_identity.api.principal_id
+  # Cosmos DB Built-in Data Contributor, scoped to the notes container.
+  role_definition_id = "${azurerm_cosmosdb_account.notes.id}/sqlRoleDefinitions/00000000-0000-0000-0000-000000000002"
+  scope              = "${azurerm_cosmosdb_account.notes.id}/dbs/${azurerm_cosmosdb_sql_database.notes.name}/colls/${azurerm_cosmosdb_sql_container.notes.name}"
+}
+
+resource "azurerm_container_app_environment" "notes" {
+  name                = "cae-${local.name}"
+  location            = azurerm_resource_group.notes.location
+  resource_group_name = azurerm_resource_group.notes.name
+}
+
+resource "azurerm_container_app" "api" {
+  name                         = "${local.name}-api"
+  resource_group_name          = azurerm_resource_group.notes.name
+  container_app_environment_id = azurerm_container_app_environment.notes.id
+  revision_mode                = "Single"
+
+  identity {
+    type         = "UserAssigned"
+    identity_ids = [azurerm_user_assigned_identity.api.id]
+  }
+
+  ingress {
+    external_enabled           = true
+    allow_insecure_connections = false
+    target_port                = var.port
+
+    traffic_weight {
+      latest_revision = true
+      percentage      = 100
+    }
+  }
+
+  template {
+    min_replicas = 1
+    max_replicas = 3
+
+    container {
+      name   = "api"
+      image  = var.image
+      cpu    = 0.25
+      memory = "0.5Gi"
+
+      env {
+        name  = "PORT"
+        value = tostring(var.port)
+      }
+
+      env {
+        name  = "AZURE_CLIENT_ID"
+        value = azurerm_user_assigned_identity.api.client_id
+      }
+
+      env {
+        name  = "COSMOS_ENDPOINT"
+        value = azurerm_cosmosdb_account.notes.endpoint
+      }
+
+      env {
+        name  = "COSMOS_DATABASE"
+        value = azurerm_cosmosdb_sql_database.notes.name
+      }
+
+      env {
+        name  = "COSMOS_CONTAINER"
+        value = azurerm_cosmosdb_sql_container.notes.name
+      }
+    }
+  }
+
+  depends_on = [azurerm_cosmosdb_sql_role_assignment.api]
+}
+=== END FILE ===
+
+=== FILE: outputs.tf ===
+output "api_url" {
+  description = "HTTPS endpoint of the notes API."
+  value       = "https://${azurerm_container_app.api.ingress[0].fqdn}"
+}
+=== END FILE ===
+
+=== FILE: dev.tfvars ===
+environment = "dev"
+=== END FILE ===
+
+=== FILE: uat.tfvars ===
+environment = "uat"
+=== END FILE ===
+
+=== FILE: prod.tfvars ===
+environment = "prod"
+=== END FILE ===
+
+=== FILE: README.md ===
+# Notes API on Azure
+
+The Node startup command and Express dependency indicate one long-running HTTP API. The Replit Database dependency indicates a key-value store. This configuration creates a resource group, a Container Apps environment with one HTTPS API, and a serverless Cosmos DB for NoSQL account with one database and one container. The API has its own user-assigned identity with data access scoped to that container. Runtime secrets: **0**. Hosted language models: **0**.
+
+## Application image contract
+
+The Replit client cannot use a Cosmos endpoint directly. Before deploying, replace the Replit storage calls in the application with a Cosmos adapter, build the image, and publish it to a registry from which Container Apps can pull anonymously. Terraform does not build the image or migrate existing notes.
+
+- Listen on `0.0.0.0` at `PORT` (default `3000`; the `port` input also updates ingress).
+- Use `@azure/cosmos` with `COSMOS_ENDPOINT` and an Azure Identity managed identity credential selected by `AZURE_CLIENT_ID`. Open the existing `COSMOS_DATABASE` and `COSMOS_CONTAINER`; the API does not have permission to provision them.
+- Store one document per key. Map the key to a Cosmos-safe string `id` and use that same `id` as the partition key for point reads, updates, and deletes. No connection string or Replit credential is required.
+
+## Terraform setup
+
+Use Terraform 1.17.2 and set `ARM_SUBSCRIPTION_ID` for the target subscription. Authenticate to Azure with your usual CLI or federated deployment identity. The deployment identity needs permission to create the resources, including Cosmos SQL data-role assignments.
+
+For local schema validation in a fresh checkout, no Azure backend connection is needed:
+
+```sh
+terraform init -backend=false
+terraform validate
+```
+
+For remote state, use an existing private state container, replace the placeholder backend names, and grant the Terraform identity blob data access to the container. From a fresh working directory per environment, initialize with the matching state key and select the application's published image:
+
+```sh
+env_name=dev
+terraform init -reconfigure -backend-config="key=notes/${env_name}.tfstate"
+export TF_VAR_image='registry.example.org/team/notes-api:release-tag'
+```
+
+Replace the example image with the actual release reference. Use `-var-file="${env_name}.tfvars"` for deployment operations. For UAT or production, change both the state key and variable file together; the variable file alone does not select a different state. The `api_url` output identifies the deployed endpoint.
+=== END FILE ===
+
+=== FILE: .gitignore ===
+.terraform/
+*.tfstate
+*.tfstate.*
+*.tfplan
+crash.log
+crash.*.log
+=== END FILE ===

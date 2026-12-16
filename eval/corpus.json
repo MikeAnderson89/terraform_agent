@@ -1,0 +1,6 @@
+[
+  {"id": "S1", "repo": "corpus/synthetic/S1/repo", "clouds": ["gcp", "azure"], "manifest": "corpus/synthetic/S1/manifest.{cloud}.json"},
+  {"id": "S2", "repo": "corpus/synthetic/S2/repo", "clouds": ["gcp", "azure"], "manifest": "corpus/synthetic/S2/manifest.{cloud}.json"},
+  {"id": "S3", "repo": "corpus/synthetic/S3/repo", "clouds": ["gcp", "azure"], "manifest": "corpus/synthetic/S3/manifest.{cloud}.json"},
+  {"id": "S4", "repo": "corpus/synthetic/S4/repo", "clouds": ["gcp", "azure"], "manifest": "corpus/synthetic/S4/manifest.{cloud}.json"}
+]

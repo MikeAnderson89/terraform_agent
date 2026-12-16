@@ -1,0 +1,23 @@
+{
+  "repo_id": "S1",
+  "cloud": "gcp",
+  "required": [
+    {"capability": "container_runtime", "type": "google_cloud_run_v2_service", "min": 1, "signal": "app.py starts a Flask server on PORT"},
+    {"capability": "workload_identity", "type": "google_service_account", "min": 1, "signal": "always: every workload runs as its own identity"}
+  ],
+  "any_of": [],
+  "true_requirements": {
+    "requirements": [
+      {"capability": "container_runtime", "count": 1, "evidence": "app.py starts a Flask HTTP server on 0.0.0.0 and the port from PORT."}
+    ],
+    "notes": ""
+  },
+  "forbidden": [
+    {"type": "google_sql_database_instance", "reason": "no database driver or connection string anywhere in the repo"},
+    {"type": "google_alloydb_cluster", "reason": "no database driver or connection string anywhere in the repo"},
+    {"type": "google_spanner_instance", "reason": "no database driver or connection string anywhere in the repo"},
+    {"type": "google_firestore_database", "reason": "no database client anywhere in the repo"}
+  ],
+  "baseline_implied": [],
+  "excluded": []
+}

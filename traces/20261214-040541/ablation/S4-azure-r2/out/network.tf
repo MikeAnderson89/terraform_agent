@@ -1,0 +1,48 @@
+locals {
+  base = "${var.prefix}-${var.environment}"
+}
+resource "azurerm_resource_group" "app" {
+  name     = "${local.base}-rg"
+  location = var.location
+}
+resource "azurerm_virtual_network" "app" {
+  name                = "${local.base}-net"
+  resource_group_name = azurerm_resource_group.app.name
+  location            = var.location
+  address_space       = ["10.42.0.0/16"]
+}
+resource "azurerm_subnet" "apps" {
+  name                 = "apps"
+  resource_group_name  = azurerm_resource_group.app.name
+  virtual_network_name = azurerm_virtual_network.app.name
+  address_prefixes     = ["10.42.0.0/23"]
+  delegation {
+    name = "apps"
+    service_delegation {
+      name    = "Microsoft.App/environments"
+      actions = ["Microsoft.Network/virtualNetworks/subnets/join/action"]
+    }
+  }
+}
+resource "azurerm_subnet" "db" {
+  name                 = "postgres"
+  resource_group_name  = azurerm_resource_group.app.name
+  virtual_network_name = azurerm_virtual_network.app.name
+  address_prefixes     = ["10.42.2.0/27"]
+  delegation {
+    name = "postgres"
+    service_delegation {
+      name    = "Microsoft.DBforPostgreSQL/flexibleServers"
+      actions = ["Microsoft.Network/virtualNetworks/subnets/join/action"]
+    }
+  }
+}
+resource "azurerm_private_dns_zone" "db" {
+  name                = "${local.base}.private.postgres.database.azure.com"
+  resource_group_name = azurerm_resource_group.app.name
+}
+resource "azurerm_private_dns_zone_virtual_network_link" "db" {
+  name               = "guestbook"
+  private_dns_zone_id = azurerm_private_dns_zone.db.id
+  virtual_network_id = azurerm_virtual_network.app.id
+}

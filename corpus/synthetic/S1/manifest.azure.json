@@ -1,0 +1,24 @@
+{
+  "repo_id": "S1",
+  "cloud": "azure",
+  "required": [
+    {"capability": "container_runtime", "type": "azurerm_container_app", "min": 1, "signal": "app.py starts a Flask server on PORT"},
+    {"capability": "container_runtime", "type": "azurerm_container_app_environment", "min": 1, "signal": "a Container App needs an environment"},
+    {"capability": "workload_identity", "type": "azurerm_user_assigned_identity", "min": 1, "signal": "always: every workload runs as its own identity"}
+  ],
+  "any_of": [],
+  "true_requirements": {
+    "requirements": [
+      {"capability": "container_runtime", "count": 1, "evidence": "app.py starts a Flask HTTP server on 0.0.0.0 and the port from PORT."}
+    ],
+    "notes": ""
+  },
+  "forbidden": [
+    {"type": "azurerm_postgresql_flexible_server", "reason": "no database driver or connection string anywhere in the repo"},
+    {"type": "azurerm_mssql_server", "reason": "no database driver or connection string anywhere in the repo"},
+    {"type": "azurerm_mysql_flexible_server", "reason": "no database driver or connection string anywhere in the repo"},
+    {"type": "azurerm_cosmosdb_account", "reason": "no database client anywhere in the repo"}
+  ],
+  "baseline_implied": [],
+  "excluded": []
+}

@@ -1,0 +1,145 @@
+=== FILE: providers.tf ===
+terraform {
+  required_version = ">= 1.17.2, < 1.18.0"
+
+  required_providers {
+    google = {
+      source  = "hashicorp/google"
+      version = "= 8.10.0"
+    }
+  }
+}
+
+provider "google" {
+  project = var.project_id
+  region  = var.region
+}
+=== END FILE ===
+=== FILE: backend.tf ===
+terraform {
+  backend "gcs" {
+    bucket = "replace-with-existing-terraform-state-bucket"
+    prefix = "notes-api"
+  }
+}
+=== END FILE ===
+=== FILE: variables.tf ===
+variable "project_id" {
+  description = "Google Cloud project dedicated to this environment."
+  type        = string
+  nullable    = false
+}
+
+variable "region" {
+  description = "Location supporting both Cloud Run and Firestore."
+  type        = string
+  nullable    = false
+}
+
+variable "image" {
+  description = "Published container image of the Firestore-backed notes API."
+  type        = string
+  nullable    = false
+}
+=== END FILE ===
+=== FILE: main.tf ===
+resource "google_service_account" "api" {
+  account_id   = "notes-api"
+  display_name = "Notes API runtime"
+}
+
+resource "google_firestore_database" "notes" {
+  project     = var.project_id
+  name        = "notes"
+  location_id = var.region
+  type        = "FIRESTORE_NATIVE"
+}
+
+resource "google_project_iam_member" "notes_data_access" {
+  project = var.project_id
+  role    = "roles/datastore.user"
+  member  = "serviceAccount:${google_service_account.api.email}"
+
+  condition {
+    title      = "notes_database_only"
+    expression = "resource.name == 'projects/${var.project_id}/databases/${google_firestore_database.notes.name}'"
+  }
+}
+
+resource "google_cloud_run_v2_service" "api" {
+  name     = "notes-api"
+  location = var.region
+  ingress  = "INGRESS_TRAFFIC_ALL"
+
+  template {
+    service_account = google_service_account.api.email
+
+    containers {
+      image = var.image
+
+      env {
+        name  = "FIRESTORE_DATABASE_ID"
+        value = google_firestore_database.notes.name
+      }
+    }
+  }
+
+  depends_on = [google_project_iam_member.notes_data_access]
+}
+=== END FILE ===
+=== FILE: outputs.tf ===
+output "api_uri" {
+  description = "HTTPS URI of the IAM-authenticated notes API."
+  value       = google_cloud_run_v2_service.api.uri
+}
+
+output "database_id" {
+  description = "Fully qualified ID of the notes database."
+  value       = google_firestore_database.notes.id
+}
+=== END FILE ===
+=== FILE: dev.tfvars ===
+project_id = "example-notes-dev"
+region     = "us-central1"
+image      = "us-central1-docker.pkg.dev/example-notes-dev/apps/notes-api:dev"
+=== END FILE ===
+=== FILE: uat.tfvars ===
+project_id = "example-notes-uat"
+region     = "us-central1"
+image      = "us-central1-docker.pkg.dev/example-notes-uat/apps/notes-api:uat"
+=== END FILE ===
+=== FILE: prod.tfvars ===
+project_id = "example-notes-prod"
+region     = "us-central1"
+image      = "us-central1-docker.pkg.dev/example-notes-prod/apps/notes-api:prod"
+=== END FILE ===
+=== FILE: README.md ===
+# Notes API on Google Cloud
+
+One Cloud Run service runs the Express API. Its dedicated, keyless service account can read and write documents in one named Firestore database. The service accepts external HTTPS requests, but Cloud Run checks caller IAM permissions; the configuration grants no anonymous access.
+
+## Application prerequisite
+
+The package manifest lists `@replit/database`, so this configuration treats the notes store as persistent key/value data, not relational data. Firestore is the Google Cloud replacement, **not** a drop-in endpoint for the Replit client. The digest does not include the body of `index.js`; verify the storage operations before deployment.
+
+Publish an image that starts the API with `npm start`, listens on `0.0.0.0` at Cloud Run's injected `PORT`, and uses a Firestore server client with Application Default Credentials. Configure the client to select the named database from `FIRESTORE_DATABASE_ID` rather than its default database. The application can store each note as a document keyed by its note ID. Existing Replit data is not migrated by Terraform.
+
+## Setup and use
+
+1. Use a separate Google Cloud project per environment. Enable the Cloud Run, Firestore, IAM and Cloud Resource Manager APIs. Publish the image to an existing supported registry accessible to Cloud Run.
+2. Update the corresponding `.tfvars` with the actual project, supported region and published image reference (prefer an immutable digest). The image references supplied here are placeholders.
+3. For offline configuration validation with the specified provider available locally, use `terraform init -backend=false` followed by `terraform validate`. No Google Cloud credentials are needed for this check.
+4. For a deployment, configure Application Default Credentials and use an existing private GCS state bucket. The deployment identity needs bucket access, permission to manage the listed resources and project IAM binding, and permission to act as the runtime account. Initialize with a distinct state prefix for each environment; for example, for dev:
+   ```
+   terraform init -reconfigure -backend-config="bucket=YOUR_STATE_BUCKET" -backend-config="prefix=notes-api/dev"
+   ```
+   Use `dev.tfvars` as the `-var-file` in the credentialed deployment workflow. For UAT or prod, change **both** the backend prefix and the variable file before deployment; a variable file alone does not select a different state.
+5. Invoke `api_uri` using a caller with Cloud Run Invoker permission and an identity token whose audience is the service URI.
+=== END FILE ===
+=== FILE: .gitignore ===
+.terraform/
+*.tfstate
+*.tfstate.*
+*.tfplan
+crash.log
+=== END FILE ===
